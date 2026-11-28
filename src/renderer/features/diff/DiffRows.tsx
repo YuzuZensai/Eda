@@ -9,14 +9,9 @@ import {
   MinusIcon as Minus,
 } from "../../components/ui/icons";
 import { useMemo } from "react";
-import {
-  emphasizeWords,
-  highlightLine,
-  type SideBySideRow,
-  type TextToken,
-  type UnifiedRow,
-} from "../../repository/diff-model";
-import { diffSearchMatches } from "../../repository/diff-search";
+import { emphasizeWords, type SideBySideRow, type UnifiedRow } from "../../repository/diff-model";
+import { highlightLine, type TextToken } from "../../repository/code-highlight";
+import { CodeTokens } from "../../components/ui/display/CodeTokens";
 import { PartialLineControl } from "../changes/PartialStageControls";
 
 export const DIFF_ROW_HEIGHT = 24;
@@ -55,7 +50,7 @@ export function DiffSummaryRow({
         style={{ height: DIFF_ROW_HEIGHT }}
       >
         <span className="block max-w-[80ch] truncate">
-          <Tokens tokens={[{ kind: "plain", text: row.text }]} query={query} active={active} />
+          <CodeTokens tokens={[{ kind: "plain", text: row.text }]} query={query} active={active} />
         </span>
       </div>
     );
@@ -72,7 +67,7 @@ export function DiffSummaryRow({
         <File size={12} />
       )}
       <span className="truncate">
-        <Tokens tokens={[{ kind: "plain", text: row.text }]} query={query} active={active} />
+        <CodeTokens tokens={[{ kind: "plain", text: row.text }]} query={query} active={active} />
       </span>
       <span className="ml-auto shrink-0 pl-4 font-normal text-text-tertiary">
         {row.file.summary}
@@ -157,7 +152,7 @@ export function UnifiedDiffRow({
         }
         aria-label={`${stateLabel(row.kind)}${lineNumber ? t("diff.diffRows.line", { lineNumber: lineNumber }) : ""}: ${row.text}`}
       >
-        <Tokens tokens={tokens} query={query} active={active} />
+        <CodeTokens tokens={tokens} query={query} active={active} />
       </span>
     </div>
   );
@@ -237,7 +232,7 @@ function DiffCell({
         }
         aria-label={`${stateLabel(row.kind)}${lineNumber ? t("diff.diffRows.line", { lineNumber: lineNumber }) : ""}: ${row.text}`}
       >
-        <Tokens tokens={tokens} query={query} active={active} />
+        <CodeTokens tokens={tokens} query={query} active={active} />
       </span>
     </div>
   ) : (
@@ -259,82 +254,10 @@ function ChangeMarker({ kind }: { kind: UnifiedRow["kind"] }) {
   );
 }
 
-function Tokens({
-  tokens,
-  query,
-  active,
-}: {
-  tokens: TextToken[];
-  query: string;
-  active: boolean;
-}) {
-  const matches = query ? diffSearchMatches(tokens.map((token) => token.text).join(""), query) : [];
-  let offset = 0;
-  let matchIndex = 0;
-
-  return tokens.map((token, index) => {
-    const start = offset;
-
-    offset += token.text.length;
-
-    const parts = [];
-    let cursor = start;
-
-    while (matchIndex < matches.length) {
-      const match = matches[matchIndex]!;
-
-      if (match.start >= offset) break;
-
-      const from = Math.max(cursor, match.start);
-      const to = Math.min(offset, match.end);
-
-      if (from > cursor) parts.push(token.text.slice(cursor - start, from - start));
-
-      parts.push(
-        <mark
-          key={from}
-          data-active-search-match={active || undefined}
-          className={
-            active
-              ? "bg-accent text-text-inverse rounded-xs outline outline-1 outline-text-primary underline decoration-2"
-              : "bg-git-modified text-text-inverse rounded-xs"
-          }
-        >
-          {token.text.slice(from - start, to - start)}
-        </mark>,
-      );
-      cursor = to;
-
-      if (match.end > offset) break;
-
-      matchIndex++;
-    }
-
-    if (cursor < offset) parts.push(token.text.slice(cursor - start));
-
-    return (
-      <span
-        key={index}
-        className={`${tokenTone(token.kind)} ${token.emphasized ? "bg-accent-muted" : ""}`}
-      >
-        {parts}
-      </span>
-    );
-  });
-}
-
 function rowTone(kind: UnifiedRow["kind"]): string {
   if (kind === "addition") return "bg-[var(--diff-added-bg)]";
   if (kind === "deletion") return "bg-[var(--diff-deleted-bg)]";
   if (kind === "file") return "app-surface-chrome bg-bg-raised font-semibold text-text-primary";
   if (kind === "hunk") return "bg-accent-muted text-accent-text";
   return "text-text-secondary";
-}
-
-function tokenTone(kind: TextToken["kind"]): string {
-  if (kind === "keyword") return "text-accent-text";
-  if (kind === "string") return "text-git-added";
-  if (kind === "number") return "text-git-modified";
-  if (kind === "comment") return "text-text-tertiary";
-  return "";
 }

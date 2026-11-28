@@ -3,10 +3,10 @@ import {
   MAX_WORD_DIFF_CHARS,
   boundDiff,
   emphasizeWords,
-  highlightLine,
   toSideBySideRows,
   toUnifiedRows,
 } from "@renderer/repository/diff-model";
+import { highlightLine } from "@renderer/repository/code-highlight";
 
 const diff: UnifiedDiff = {
   files: [

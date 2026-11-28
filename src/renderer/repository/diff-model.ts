@@ -2,18 +2,12 @@ import { GIT_FILE_MODE } from "@shared/repository/git-file-mode";
 import { t } from "@shared/i18n";
 import type { DiffLine, FileDiff, UnifiedDiff } from "@shared/repository/repository-read";
 import { diffStats } from "@shared/repository/diff-limits";
+import { highlightLine, MAX_HIGHLIGHT_LINE_CHARS, type TextToken } from "./code-highlight";
 export { boundDiff, MAX_DIFF_ROWS, MAX_DIFF_LINE_CHARS } from "@shared/repository/diff-limits";
 
 export const MAX_WORD_DIFF_CHARS = 800;
 export const AUTO_DIFF_LINES = 500;
 export const AUTO_DIFF_CHARS = 64_000;
-export const AUTO_LINE_CHARS = 2_000;
-
-export interface TextToken {
-  kind: "plain" | "keyword" | "string" | "number" | "comment";
-  text: string;
-  emphasized?: boolean;
-}
 
 export interface UnifiedRow {
   key: string;
@@ -33,61 +27,6 @@ export interface SideBySideRow {
   right?: UnifiedRow;
 }
 
-const KEYWORDS = new Set([
-  "async",
-  "await",
-  "break",
-  "case",
-  "class",
-  "const",
-  "continue",
-  "default",
-  "else",
-  "export",
-  "extends",
-  "false",
-  "for",
-  "function",
-  "if",
-  "import",
-  "interface",
-  "let",
-  "new",
-  "null",
-  "return",
-  "static",
-  "switch",
-  "throw",
-  "true",
-  "type",
-  "undefined",
-  "while",
-  "yield",
-]);
-
-export function highlightLine(text: string): TextToken[] {
-  if (text.length > AUTO_LINE_CHARS) return [{ kind: "plain", text }];
-
-  const parts =
-    text.match(
-      /\/\/.*|#.*|`[^`]*`|"(?:\\.|[^"\\])*"|'(?:\\.|[^'\\])*'|\b\d+(?:\.\d+)?\b|\b[A-Za-z_$][\w$]*\b|\s+|./g,
-    ) ?? [];
-
-  return parts.map((part) => ({
-    text: part,
-    kind:
-      part.startsWith("//") || part.startsWith("#")
-        ? "comment"
-        : /^['"`]/.test(part)
-          ? "string"
-          : /^\d/.test(part)
-            ? "number"
-            : KEYWORDS.has(part)
-              ? "keyword"
-              : "plain",
-  }));
-}
-
 function collapseReason(file: FileDiff, stats: ReturnType<typeof diffStats>): string | undefined {
   if (file.binary) return t("diffModel.binaryFile");
 
@@ -95,7 +34,7 @@ function collapseReason(file: FileDiff, stats: ReturnType<typeof diffStats>): st
     file.truncated ||
     stats.lines > AUTO_DIFF_LINES ||
     stats.characters > AUTO_DIFF_CHARS ||
-    stats.longestLine > AUTO_LINE_CHARS
+    stats.longestLine > MAX_HIGHLIGHT_LINE_CHARS
   )
     return t("diffModel.largeDiff");
 

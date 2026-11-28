@@ -11,6 +11,7 @@ export const PREVIEW_ANCHORS: Record<string, string> = {
   "components/ui/actions/ExternalLinkButton.tsx": "gallery-actions",
   "components/ui/forms/Checkbox.tsx": "gallery-choices",
   "components/ui/display/CodeBlock.tsx": "gallery-code",
+  "components/ui/display/CodeTokens.tsx": "gallery-diff",
   "components/ui/display/Fingerprint.tsx": "gallery-code",
   "components/ui/display/ComparisonTable.tsx": "gallery-feedback",
   "components/ui/overlays/Dialog.tsx": "gallery-surfaces",

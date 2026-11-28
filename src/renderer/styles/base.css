@@ -189,6 +189,30 @@
 }
 
 @layer components {
+  ::highlight(eda-code-emphasis) {
+    background-color: var(--accent-muted);
+  }
+
+  .code-keyword,
+  ::highlight(eda-code-keyword) {
+    color: var(--accent-text);
+  }
+
+  .code-string,
+  ::highlight(eda-code-string) {
+    color: var(--git-added);
+  }
+
+  .code-number,
+  ::highlight(eda-code-number) {
+    color: var(--git-modified);
+  }
+
+  .code-comment,
+  ::highlight(eda-code-comment) {
+    color: var(--text-tertiary);
+  }
+
   .ui-code-block {
     max-height: 24rem;
     tab-size: 2;

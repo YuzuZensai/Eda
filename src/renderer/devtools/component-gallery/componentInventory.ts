@@ -23,6 +23,7 @@ export const COMPONENT_GROUPS: {
       "display/ActionList",
       "display/AnimatedSize",
       "display/CodeBlock",
+      "display/CodeTokens",
       "display/Collapse",
       "display/CommitSignatureIcon",
       "display/ComparisonTable",
