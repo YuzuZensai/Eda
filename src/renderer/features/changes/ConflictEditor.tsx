@@ -1,24 +1,14 @@
 import { errorAction, errorMessage } from "@shared/errors";
 import { t } from "@shared/i18n";
-import { GIT_FILE_MODE, isRegularFileMode } from "@shared/repository/git-file-mode";
+import { GIT_FILE_MODE } from "@shared/repository/git-file-mode";
 import { conflictSides } from "@shared/workflows/conflict-sides";
 import { scanConflictMarkers } from "@shared/workflows/conflict-markers";
-import type {
-  ConflictPreview,
-  ConflictVersion,
-  ResolveConflictRequest,
-} from "@shared/workflows/workflow";
+import type { ConflictPreview, ResolveConflictRequest } from "@shared/workflows/workflow";
 import { useEffect, useRef, useState } from "react";
-import {
-  Button,
-  CodeBlock,
-  Dialog,
-  Disclosure,
-  IconButton,
-  StateMessage,
-  Select,
-} from "../../components/ui/index";
-import { ArrowLeftIcon } from "../../components/ui/icons";
+import { Button, Dialog, IconButton, StateMessage, StatusBanner } from "../../components/ui/index";
+import { PanelHeader } from "../../components/layout/PanelHeader";
+import { ArrowLeftIcon, RefreshIcon } from "../../components/ui/icons";
+import { canEditConflict, ConflictResultView, hasSubmoduleConflict } from "./ConflictResultView";
 import { ConflictBlockEditor } from "./ConflictBlockEditor";
 import { conflictOutput, readConflictText, type ConflictText } from "./conflict-text";
 import { useRepositoryStore } from "../../stores/repository-store";
@@ -33,40 +23,9 @@ const conflictTypes: Record<string, string> = {
   UU: t("conflicts.modifiedOnBothSides"),
 };
 
-function canEdit(preview: ConflictPreview): boolean {
-  return (
-    preview.output !== null &&
-    [preview.current, preview.incoming].every((value) => !value || isRegularFileMode(value.mode))
-  );
-}
-
 function initialChoice(preview: ConflictPreview): ResolveConflictRequest["choice"] {
-  if (canEdit(preview)) return "text";
-  return [preview.base, preview.current, preview.incoming].some(
-    (value) => value?.mode === GIT_FILE_MODE.submodule,
-  )
-    ? "current"
-    : "worktree";
-}
-
-function Version({ title, value }: { title: string; value: ConflictVersion | string | null }) {
-  let content = t("conflicts.absentSide");
-
-  if (typeof value === "string") content = value;
-  else if (value?.mode === GIT_FILE_MODE.submodule)
-    content = t("conflicts.submoduleCommit", { oid: value.oid });
-  else if (value)
-    content = value.text ?? t("conflicts.binarySummary", { bytes: value.bytes, oid: value.oid });
-
-  return (
-    <section className="min-w-0 rounded border border-border-default">
-      <h3 className="border-b border-border-subtle px-3 py-2 text-xs font-medium">{title}</h3>
-
-      <CodeBlock label={title} className="max-h-36 rounded-none border-0">
-        {content}
-      </CodeBlock>
-    </section>
-  );
+  if (canEditConflict(preview)) return "text";
+  return hasSubmoduleConflict(preview) ? "current" : "worktree";
 }
 
 interface ConflictDraft {
@@ -140,7 +99,7 @@ export function ConflictEditor({
         return;
       }
       const preview = result.value;
-      if (keepEdits && file?.choice === "text" && !canEdit(preview)) {
+      if (keepEdits && file?.choice === "text" && !canEditConflict(preview)) {
         setError(t("conflicts.fileTypeChanged"));
         return;
       }
@@ -239,14 +198,8 @@ export function ConflictEditor({
     }
   };
 
-  const submodule = [preview?.base, preview?.current, preview?.incoming].some(
-    (value) => value?.mode === GIT_FILE_MODE.submodule,
-  );
+  const submodule = preview && hasSubmoduleConflict(preview);
   const selectedSide = choice === "current" || choice === "incoming" ? preview?.[choice] : null;
-  let resultContent: ConflictVersion | string =
-    selectedSide ?? t("conflicts.deletionResult", { path });
-  if (choice === "worktree" && preview && preview.outputKind !== "missing")
-    resultContent = preview.output ?? t("conflicts.keepDiskContents");
   const indexOnly = submodule && (!selectedSide || selectedSide.mode === GIT_FILE_MODE.submodule);
   const markers =
     choice === "text" &&
@@ -260,35 +213,35 @@ export function ConflictEditor({
       aria-label={t("conflicts.title")}
       className="merge-editor app-canvas flex min-h-0 flex-1 flex-col bg-bg-base"
     >
-      <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-3 border-b border-border-subtle bg-bg-surface px-3 py-1.5">
-        <IconButton
-          size="sm"
-          aria-label={t("conflicts.backToWorkingTree")}
-          title={t("conflicts.backToWorkingTree")}
-          onClick={() =>
-            guard(() => {
-              drafts.delete(owner);
-              onBack();
-            })
-          }
-          disabled={busy}
-          icon={<ArrowLeftIcon size={16} />}
-        />
-        <h2
-          ref={heading}
-          tabIndex={-1}
-          className="min-w-0 flex-1 truncate text-sm font-semibold"
-          title={path}
-        >
-          {path}
-        </h2>
+      <PanelHeader
+        headingAs="h2"
+        headingRef={heading}
+        label={path}
+        title={<span title={path}>{path.split("/").at(-1)}</span>}
+        leading={
+          <IconButton
+            size="xs"
+            aria-label={t("conflicts.backToWorkingTree")}
+            title={t("conflicts.backToWorkingTree")}
+            onClick={() =>
+              guard(() => {
+                drafts.delete(owner);
+                onBack();
+              })
+            }
+            disabled={busy}
+            icon={<ArrowLeftIcon size={14} aria-hidden="true" />}
+          />
+        }
+      >
         {change && (
-          <span className="text-xs text-git-conflict">
+          <span className="min-w-0 truncate text-xs text-git-conflict">
             {conflictTypes[change.index + change.worktree] ?? t("conflicts.unresolved")}
           </span>
         )}
         <Button
           size="sm"
+          className="ml-auto"
           disabled={busy || !preview || !writable || indexOnly || choice === "worktree"}
           onClick={() => void save(false)}
         >
@@ -308,7 +261,7 @@ export function ConflictEditor({
         >
           {t("conflicts.saveAndMarkResolved")}
         </Button>
-      </header>
+      </PanelHeader>
       {message && (
         <p role="status" className="px-4 pt-2 text-xs text-git-added">
           {message}
@@ -328,138 +281,91 @@ export function ConflictEditor({
       {!preview && busy && (
         <StateMessage className="flex-1" tone="loading" title={t("conflicts.openingFile")} />
       )}
-      <div className="flex min-h-0 flex-1 flex-col gap-3 overflow-auto px-4 py-3">
+      <div className="flex min-h-0 flex-1 flex-col overflow-auto">
         {preview && (
-          <div className="flex flex-wrap items-center gap-3">
-            <label className="flex min-w-0 items-center gap-2 text-xs text-text-secondary">
-              {t("conflicts.resolution")}
-
-              <Select
-                aria-label={t("conflicts.resolutionChoice")}
-                value={choice}
-                disabled={busy}
-                onValueChange={(value) =>
-                  update({ preview, parts, choice: value as ResolveConflictRequest["choice"] })
-                }
-                className="w-56"
-              >
-                {canEdit(preview) && <option value="text">{t("conflicts.editableResult")}</option>}
-
-                {(["current", "incoming"] as const).map((side) => (
-                  <option key={side} value={side}>
-                    {t(preview[side] ? "conflicts.useWhole" : "conflicts.acceptDeletion", {
-                      side: sides[side].toLowerCase(),
-                    })}
-                  </option>
-                ))}
-
-                <option value="delete">{t("conflicts.deletePath")}</option>
-
-                {!submodule && <option value="worktree">{t("conflicts.workingFile")}</option>}
-              </Select>
-            </label>
-            <div className="ml-auto flex flex-wrap gap-2">
-              <Button
-                size="sm"
-                disabled={busy || !canEdit(preview)}
-                onClick={() => guard(() => void external())}
-              >
-                {t("conflicts.externalTool")}
-              </Button>
-              <Button
-                size="sm"
-                variant="quiet"
-                disabled={busy}
-                onClick={() => void inspect(drafts.has(owner))}
-                title={drafts.has(owner) ? t("conflicts.recheckDisk") : t("common.refresh")}
-              >
-                {t("common.refresh")}
-              </Button>
-            </div>
-          </div>
-        )}
-
-        {preview && (
-          <>
-            {preview.workflow?.kind === "rebase" && (
-              <p className="text-xs text-text-secondary">{sides.explanation}</p>
-            )}
-
-            {!canEdit(preview) && !submodule && (
-              <p className="text-xs text-text-secondary">{t("conflicts.wholeFileOnly")}</p>
-            )}
-
-            {indexOnly && (
-              <p className="text-xs text-text-secondary">{t("conflicts.submoduleIndex")}</p>
-            )}
-
-            {submodule && !indexOnly && preview.outputKind === "directory" && (
-              <p className="text-xs text-text-secondary">{t("conflicts.directoryObstruction")}</p>
-            )}
-
-            {[preview.current, preview.incoming].some(
-              (value) => value?.mode === GIT_FILE_MODE.symlink,
-            ) && <p className="text-xs text-text-secondary">{t("conflicts.symlinkChoice")}</p>}
-
-            {choice === "text" && (
-              <ConflictBlockEditor
-                key={preview.token}
-                parts={parts}
-                onChange={(parts) => update({ preview, parts, choice })}
-                markerSize={preview.markerSize}
-                busy={busy}
-                markers={markers}
-                sides={sides}
-                branch={status?.branch.head}
-              />
-            )}
-
-            {choice !== "text" && (
-              <Version title={t("conflicts.resultFile")} value={resultContent} />
-            )}
-            {choice === "worktree" && preview.hasMarkers && (
-              <p className="text-xs text-git-modified">{t("conflicts.markersOnDisk")}</p>
-            )}
-            <Disclosure title={t("conflicts.inspectVersions")}>
-              <div className="space-y-2 pt-2">
-                {preview.workflow?.kind !== "rebase" && (
-                  <p className="text-xs text-text-secondary">{sides.explanation}</p>
-                )}
-                {preview.workflow && (
-                  <p className="text-xs text-text-tertiary">
-                    {t("conflicts.currentHead", {
-                      value1: preview.workflow.head?.slice(0, 12) ?? t("conflicts.unborn"),
-                      value2:
-                        preview.workflow.incoming.length > 0
-                          ? t("conflicts.operationSource", {
-                              value1: preview.workflow.incoming
-                                .map((oid) => oid.slice(0, 12))
-                                .join(", "),
-                            })
-                          : "",
-                    })}
+          <ConflictResultView
+            preview={preview}
+            sides={sides}
+            choice={choice}
+            onChoose={(choice) => update({ preview, parts, choice })}
+            busy={busy}
+            tools={
+              <>
+                <Button
+                  size="sm"
+                  variant="quiet"
+                  disabled={busy || !canEditConflict(preview)}
+                  onClick={() => guard(() => void external())}
+                >
+                  {t("conflicts.externalTool")}
+                </Button>
+                <IconButton
+                  size="xs"
+                  disabled={busy}
+                  onClick={() => void inspect(drafts.has(owner))}
+                  aria-label={t("common.refresh")}
+                  title={drafts.has(owner) ? t("conflicts.recheckDisk") : t("common.refresh")}
+                  icon={<RefreshIcon size={14} aria-hidden="true" />}
+                />
+              </>
+            }
+            notices={
+              <>
+                {preview.workflow?.kind === "rebase" && (
+                  <p className="px-3 py-1.5 text-xs text-text-secondary">
+                    {t("conflicts.rebaseSides")}
                   </p>
                 )}
 
-                <div className="grid gap-3 md:grid-cols-3">
-                  <Version
-                    title={t("conflicts.baseStage", { base: sides.base })}
-                    value={preview.base}
-                  />
+                {!canEditConflict(preview) && !submodule && (
+                  <p className="px-3 py-1.5 text-xs text-text-secondary">
+                    {t("conflicts.wholeFileOnly")}
+                  </p>
+                )}
 
-                  <Version
-                    title={preview.workflow?.currentLabel ?? t("conflicts.currentStage")}
-                    value={preview.current}
-                  />
+                {indexOnly && (
+                  <p className="px-3 py-1.5 text-xs text-text-secondary">
+                    {t("conflicts.submoduleIndex")}
+                  </p>
+                )}
 
-                  <Version
-                    title={preview.workflow?.incomingLabel ?? t("conflicts.incomingStage")}
-                    value={preview.incoming}
-                  />
-                </div>
-              </div>
-            </Disclosure>
-          </>
+                {submodule && !indexOnly && preview.outputKind === "directory" && (
+                  <p className="px-3 py-1.5 text-xs text-text-secondary">
+                    {t("conflicts.directoryObstruction")}
+                  </p>
+                )}
+
+                {[preview.current, preview.incoming].some(
+                  (value) => value?.mode === GIT_FILE_MODE.symlink,
+                ) && (
+                  <p className="px-3 py-1.5 text-xs text-text-secondary">
+                    {t("conflicts.symlinkChoice")}
+                  </p>
+                )}
+
+                {choice === "worktree" && preview.hasMarkers && (
+                  <StatusBanner
+                    tone="warning"
+                    label={t("conflicts.workingFile")}
+                    title={t("conflicts.markersOnDisk")}
+                  >
+                    {t("conflicts.markersOnDisk")}
+                  </StatusBanner>
+                )}
+              </>
+            }
+          >
+            <ConflictBlockEditor
+              key={preview.token}
+              parts={parts}
+              onChange={(parts) => update({ preview, parts, choice })}
+              markerSize={preview.markerSize}
+              busy={busy}
+              markers={markers}
+              sides={sides}
+              branch={status?.branch.head}
+            />
+          </ConflictResultView>
         )}
       </div>
 

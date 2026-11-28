@@ -7,6 +7,7 @@ import { Fingerprint, HuePicker, Skeleton, SkeletonRows } from "../../components
 import {
   CodePreview,
   DiffPreview,
+  MergePreview,
   KeysPreview,
   LayoutPreview,
   RebasePreview,
@@ -107,6 +108,7 @@ export function ComponentGallery() {
 
       <Sample id="gallery-diff" title={t("settings.componentGallery.diffViewer")}>
         <DiffPreview />
+        <MergePreview />
 
         <Name>
           {t(

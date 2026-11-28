@@ -1,14 +1,18 @@
 import { act } from "react";
 import { createRoot } from "react-dom/client";
+import { renderToStaticMarkup } from "react-dom/server";
 import { ok } from "@shared/errors";
+import { conflictSides } from "@shared/workflows/conflict-sides";
+import { GIT_FILE_MODE } from "@shared/repository/git-file-mode";
 import type { ResolveConflictRequest } from "@shared/workflows/workflow";
+import { ConflictResultView } from "@renderer/features/changes/ConflictResultView";
 import { ConflictEditor } from "@renderer/features/changes/ConflictEditor";
 import { useRepositoryStore } from "@renderer/stores/repository-store";
 
 it("navigates conflicts, keeps surrounding text and diff3 bases out of the chosen lines, and advances after staging", async () => {
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const state = useRepositoryStore.getState();
-  const changes = ["one.txt", "two.txt"].map((path) => ({
+  const changes = ["docs/one.txt", "two.txt"].map((path) => ({
     path,
     kind: "unmerged" as const,
     index: "U" as const,
@@ -74,8 +78,12 @@ it("navigates conflicts, keeps surrounding text and diff3 bases out of the chose
   const outputText = () => document.querySelector("textarea")?.value.replaceAll("\r\n", "\n");
   try {
     await act(async () =>
-      root.render(<ConflictEditor repositoryId="repo" path="one.txt" onBack={vi.fn()} />),
+      root.render(<ConflictEditor repositoryId="repo" path="docs/one.txt" onBack={vi.fn()} />),
     );
+    const heading = element.querySelector("h2");
+    expect(heading?.textContent).toBe("one.txt");
+    expect(heading?.getAttribute("aria-label")).toBe("docs/one.txt");
+    expect(document.activeElement).toBe(heading);
     expect(button("Save and mark resolved").disabled).toBe(true);
     expect(outputText()).toBe("pre\nancestor\nbetween\nend\n");
     await act(async () => button("Edit conflict markers").click());
@@ -110,14 +118,14 @@ it("navigates conflicts, keeps surrounding text and diff3 bases out of the chose
     await act(async () => root.render(null));
     useRepositoryStore.setState({ identityId: "another profile" });
     await act(async () =>
-      root.render(<ConflictEditor repositoryId="repo" path="one.txt" onBack={vi.fn()} />),
+      root.render(<ConflictEditor repositoryId="repo" path="docs/one.txt" onBack={vi.fn()} />),
     );
     expect(outputText()).toBe("pre\nancestor\nbetween\nend\n");
 
     await act(async () => root.render(null));
     useRepositoryStore.setState({ identityId: "profile" });
     await act(async () =>
-      root.render(<ConflictEditor repositoryId="repo" path="one.txt" onBack={vi.fn()} />),
+      root.render(<ConflictEditor repositoryId="repo" path="docs/one.txt" onBack={vi.fn()} />),
     );
     expect(outputText()).toBe("pre\nancestor\nbetween\nother two\nend\n");
     await act(async () => button("Save output").click());
@@ -129,7 +137,7 @@ it("navigates conflicts, keeps surrounding text and diff3 bases out of the chose
     await act(async () => button("Save and mark resolved").click());
     expect(resolve).toHaveBeenCalledWith({
       repositoryId: "repo",
-      token: "one.txt",
+      token: "docs/one.txt",
       choice: "text",
       text: "pre\r\none\r\none more\r\nother one\r\nbetween\r\nother two\r\nend\r\n",
       stage: true,
@@ -140,5 +148,46 @@ it("navigates conflicts, keeps surrounding text and diff3 bases out of the chose
     element.remove();
     useRepositoryStore.setState(state, true);
     vi.unstubAllGlobals();
+  }
+});
+
+it("distinguishes an absent side from an empty file, a symlink target, and a submodule commit", () => {
+  const oid = "a".repeat(40);
+  const cases = [
+    { current: null, result: "Record the deletion of file.txt." },
+    { current: { mode: GIT_FILE_MODE.regular, text: "" }, result: "This file is empty." },
+    {
+      current: { mode: GIT_FILE_MODE.symlink, text: "../actual" },
+      result: "Symbolic link target",
+    },
+    { current: { mode: GIT_FILE_MODE.submodule, text: null }, result: `Submodule commit ${oid}` },
+  ];
+
+  for (const { current, result } of cases) {
+    const element = document.createElement("div");
+    element.innerHTML = renderToStaticMarkup(
+      <ConflictResultView
+        preview={{
+          path: "file.txt",
+          base: null,
+          current: current && { ...current, oid, bytes: current.text?.length ?? 0 },
+          incoming: null,
+          output: null,
+          outputKind: "missing",
+        }}
+        sides={conflictSides("merge")}
+        choice="current"
+        onChoose={vi.fn()}
+      >
+        {null}
+      </ConflictResultView>,
+    );
+    const panel = element.querySelector('[role="tabpanel"]');
+    expect(panel?.textContent).toContain(result);
+    if (current?.mode === GIT_FILE_MODE.symlink) expect(panel?.textContent).toContain(current.text);
+    const tabs = element.querySelector('[role="tablist"]')?.textContent;
+    expect(tabs).not.toContain("Merge editor");
+    if (!current) expect(tabs).toContain("Accept deletion from current history");
+    if (current?.mode === GIT_FILE_MODE.submodule) expect(tabs).not.toContain("Working file");
   }
 });

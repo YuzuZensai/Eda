@@ -5,7 +5,7 @@ import { finishOnboarding } from "./helpers/onboarding.ts";
 import { chooseSelect } from "./select-control.ts";
 import type { ProfileSession } from "../../src/shared/identity/profile-session.ts";
 import assert from "node:assert/strict";
-import { type ElectronApplication, type Page } from "playwright";
+import { type ElectronApplication, type Locator, type Page } from "playwright";
 import { expect } from "playwright/test";
 import { DatabaseSync } from "node:sqlite";
 import { execFileSync } from "node:child_process";
@@ -660,16 +660,24 @@ try {
   await cdp.detach();
   await mkdir("screenshots", { recursive: true });
   await page.screenshot({ path: resolve("screenshots/foundations.png") });
+  const sharedBody = Array.from({ length: 18 }, (_, i) => `formatTitle(${i});\n`).join("");
+  await writeFile(join(repository, "another.txt"), "let title;\n" + sharedBody + "render();\n");
   git("add", "--all");
   git("commit", "-m", "Preserve editor fixture files");
   git("checkout", "-b", "workflow-topic");
   await writeFile(join(repository, "file.txt"), "topic conflict\n");
-  await writeFile(join(repository, "another.txt"), "topic title\ntopic version\n");
+  await writeFile(
+    join(repository, "another.txt"),
+    "topic title\n// topic version\n" + sharedBody + "render(title);\n",
+  );
   git("add", "file.txt", "another.txt");
   git("commit", "-m", "topic conflict");
   git("checkout", "main");
   await writeFile(join(repository, "file.txt"), "main conflict\n");
-  await writeFile(join(repository, "another.txt"), "main title\nmain version\n");
+  await writeFile(
+    join(repository, "another.txt"),
+    "const title = 1;\nmain version\n" + sharedBody + "render(title.trim());\n",
+  );
   git("add", "file.txt", "another.txt");
   git("commit", "-m", "main conflict");
   await app.evaluate(
@@ -748,18 +756,33 @@ try {
       )
       .toBe(true);
   }
-  const resolutionChoice = conflict.getByRole("combobox", {
-    name: "Resolution choice",
-    exact: true,
-  });
-  await chooseSelect(resolutionChoice, "worktree");
+  const resultTab = (name: string) => conflict.getByRole("tab", { name, exact: true });
+  const resultPanel = conflict.getByRole("tabpanel");
+  await resultTab("Merge editor").press("ArrowRight");
+  await expect(resultTab("Current history")).toBeFocused();
+  await expect(resultPanel.getByText("main conflict", { exact: true })).toBeVisible();
+  await resultTab("Incoming history").click();
+  await expect(resultPanel.getByText("topic conflict", { exact: true })).toBeVisible();
+  const viewBase = conflict.getByRole("button", { name: "View base" });
+  await viewBase.click();
+  const basePreview = page.getByRole("dialog", { name: "Merge base" });
+  await expect(basePreview.getByRole("region", { name: "file.txt" })).toContainText(
+    git("show", ":1:file.txt").trimEnd(),
+  );
+  await page.keyboard.press("Escape");
+  await expect(viewBase).toBeFocused();
+  await expect(resultTab("Incoming history")).toHaveAttribute("aria-selected", "true");
+  await resultTab("Working file").click();
+  await expect(resultPanel.getByRole("region", { name: "Result preview" })).toContainText(
+    "<<<<<<<",
+  );
   await expect(conflict.getByText(/The working file contains conflict markers/)).toBeVisible();
   await expect(conflict.getByRole("button", { name: "Save and mark resolved" })).toBeDisabled();
-  await chooseSelect(resolutionChoice, "delete");
+  await resultTab("Delete file").click();
   await expect(
     conflict.getByText("Record the deletion of file.txt.", { exact: true }),
   ).toBeVisible();
-  await chooseSelect(resolutionChoice, "text");
+  await resultTab("Merge editor").click();
   assert.equal(await readFile(join(repository, "file.txt"), "utf8"), conflictWorking);
 
   const resultEditor = conflict.getByRole("textbox", { name: "Resolved output" });
@@ -794,15 +817,189 @@ try {
     name: "Current history, line 1",
     exact: true,
   });
+  const keyword = conflict.getByText("const", { exact: true });
+  const comment = conflict.getByText("// topic version", { exact: true });
+  await expect(keyword).toHaveCSS(
+    "color",
+    await resultEditor.evaluate(
+      (field) => getComputedStyle(field, "::highlight(eda-code-keyword)").color,
+    ),
+  );
+  await expect(comment).toHaveCSS(
+    "color",
+    await resultEditor.evaluate(
+      (field) => getComputedStyle(field, "::highlight(eda-code-comment)").color,
+    ),
+  );
+
+  const contextToggle = conflict.getByRole("button", { name: "Show 12 unchanged lines" });
+  const background = await readFile(new URL("../fixtures/backgrounds/sakura.jpg", import.meta.url));
+  const defaultOutputFill = await resultEditor.evaluate(
+    (field) => getComputedStyle(field).backgroundColor,
+  );
+  const backgroundScope = { kind: "application" } as const;
+  const enabled = await page.evaluate(
+    ({ image, scope }) =>
+      window.eda.settings.set("background", scope, { image, strength: 60, blur: 2 }),
+    {
+      image: `data:image/jpeg;base64,${background.toString("base64")}`,
+      scope: backgroundScope,
+    },
+  );
+  assert.ok(enabled.ok);
+  await expect(page.locator("html")).toHaveAttribute("data-custom-background", "true");
+  const fill = (surface: Locator) =>
+    surface.evaluate((element) => {
+      const layers: string[] = [];
+      const backdrop = element.closest(".app-workspace-backdrop");
+      for (let node: Element | null = element; node && node !== backdrop; node = node.parentElement)
+        layers.push(getComputedStyle(node).backgroundColor);
+
+      const context = document.createElement("canvas").getContext("2d")!;
+      for (const color of layers.reverse()) {
+        context.fillStyle = color;
+        context.fillRect(0, 0, 1, 1);
+      }
+      const [r, g, b, opacity] = context.getImageData(0, 0, 1, 1).data;
+      return { rgb: [r, g, b], opacity: opacity! };
+    });
+
+  const html = page.locator("html");
+  const original = await html.getAttribute("data-appearance");
+  assert.ok(original === "dark" || original === "light");
+  const opposite = original === "dark" ? "light" : "dark";
+  for (const colorScheme of [opposite, original] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect(html).toHaveAttribute("data-appearance", colorScheme);
+    const comparison = await fill(conflict.getByRole("region", { name: "File comparison" }));
+    const output = await fill(resultEditor);
+    const fold = await fill(contextToggle);
+    assert.ok(comparison.opacity > 0 && comparison.opacity < fold.opacity);
+    assert.ok(fold.opacity < output.opacity, "Resolved output has a deeper backing than context");
+    const headerFill = (name: string) => fill(conflict.getByRole("heading", { name, exact: true }));
+    const current = await headerFill("Current history");
+    const incoming = await headerFill("Incoming history");
+    assert.notDeepEqual(current.rgb, incoming.rgb, "The two source headers have distinct tints");
+    for (const header of [current, incoming])
+      assert.ok(header.opacity > output.opacity && header.opacity < 255);
+
+    const workspaceSurface = await fill(conflict);
+    for (const title of ["another.txt", "Resolved output"])
+      assert.deepEqual(
+        await headerFill(title),
+        workspaceSurface,
+        `${title} uses the workspace surface`,
+      );
+
+    const active = await fill(conflict.getByRole("group", { name: "Conflict 1", exact: true }));
+    const inactive = await fill(conflict.getByRole("group", { name: "Conflict 2", exact: true }));
+    assert.notDeepEqual(active.rgb, inactive.rgb, "The active conflict has its own tint");
+    assert.ok(active.opacity < 255 && inactive.opacity < 255);
+
+    const commentColor = await comment.evaluate((node) => getComputedStyle(node).color);
+    await resultTab("Incoming history").click();
+    const wholeFile = resultPanel.getByRole("region", { name: "Result preview" });
+    await expect(wholeFile.getByText("// topic version", { exact: true })).toBeVisible();
+    await expect(wholeFile.getByText("// topic version", { exact: true })).toHaveCSS(
+      "color",
+      commentColor,
+    );
+    assert.equal((await fill(wholeFile)).opacity, output.opacity);
+    await resultTab("Merge editor").click();
+  }
+  const cleared = await page.evaluate(
+    (scope) => window.eda.settings.reset("background", scope),
+    backgroundScope,
+  );
+  assert.ok(cleared.ok);
+  await expect(page.locator("html")).toHaveAttribute("data-custom-background", "false");
+  await expect(resultEditor).toHaveCSS("background-color", defaultOutputFill);
+
+  await contextToggle.click();
+  await expect(conflict.getByRole("button", { name: "Hide 12 unchanged lines" })).toHaveAttribute(
+    "aria-expanded",
+    "true",
+  );
+  await conflict.getByRole("button", { name: "Hide 12 unchanged lines" }).click();
   await currentLine.focus();
   await page.keyboard.press("Space");
   await expect(currentLine).toBeChecked();
+
+  const panelButton = (name: string) => conflict.getByRole("button", { name, exact: true });
+  const incomingHeading = conflict.getByRole("heading", { name: "Incoming history", exact: true });
+  const widthOfIncoming = () =>
+    incomingHeading.evaluate((heading) => heading.parentElement!.clientWidth);
+  const originalWidth = await widthOfIncoming();
+  await panelButton("Collapse Current history").click();
+  await expect(panelButton("Expand Current history")).toBeFocused();
+  await expect(currentLine).toBeHidden();
+  await expect.poll(widthOfIncoming).toBeGreaterThan(originalWidth * 1.5);
+  await panelButton("Maximize Resolved output").click();
+  await expect(incomingHeading).toBeHidden();
+  await expect(resultEditor).toBeVisible();
+  await panelButton("Restore Resolved output").click();
+  await expect(incomingHeading).toBeVisible();
+  await expect(currentLine).toBeHidden();
+  await panelButton("Expand Current history").press("Enter");
+  await expect(panelButton("Collapse Current history")).toBeFocused();
+  await expect(currentLine).toBeChecked();
+
+  const divider = conflict.getByRole("separator", { name: "Resize the resolved output panel" });
+  const heightOfOutput = () => resultEditor.evaluate((field) => field.clientHeight);
+  const originalHeight = await heightOfOutput();
+  await divider.press("ArrowUp");
+  await expect.poll(heightOfOutput).toBeGreaterThan(originalHeight);
+  const resizedHeight = await heightOfOutput();
+  await panelButton("Collapse Resolved output").click();
+  await expect(resultEditor).toBeHidden();
+  await expect(divider).toBeHidden();
+  await panelButton("Collapse Incoming history").click();
+  await expect(currentLine).toBeVisible();
+  await panelButton("Collapse Current history").click();
+  await expect(panelButton("Expand Incoming history")).toBeInViewport();
+  await expect(panelButton("Expand Resolved output")).toBeInViewport();
+  await panelButton("Expand Current history").click();
+  await panelButton("Expand Resolved output").click();
+  await expect.poll(heightOfOutput).toBe(resizedHeight);
+  await panelButton("Expand Incoming history").click();
+
   await conflict.getByRole("checkbox", { name: "Incoming history, line 2", exact: true }).check();
-  await expect(resultEditor).toHaveValue("main title\ntopic version\n");
+  await expect(resultEditor).toHaveAttribute("readonly", "");
+  await conflict.getByRole("button", { name: "Next", exact: true }).click();
+  const secondChunk = conflict.getByRole("group", { name: "Conflict 2", exact: true });
+  await expect(secondChunk).toBeInViewport();
+  await secondChunk.getByRole("button", { name: "Use incoming history" }).click();
+  const expectedOutput = "const title = 1;\n// topic version\n" + sharedBody + "render(title);\n";
+  await expect(resultEditor).toHaveValue(expectedOutput);
+  await expect
+    .poll(() =>
+      resultEditor.evaluate((field: HTMLTextAreaElement) =>
+        Array.from(CSS.highlights.get("eda-code-emphasis") ?? [], (range) =>
+          field.value.slice(range.startOffset, range.endOffset),
+        ),
+      ),
+    )
+    .toEqual(["render(title);\n"]);
+  await conflict.getByRole("button", { name: "Previous", exact: true }).click();
   await expect(resultEditor).toBeEditable();
+  const highlightedComments = () =>
+    resultEditor.evaluate((field: HTMLTextAreaElement) =>
+      Array.from(CSS.highlights.get("eda-code-comment") ?? [], (range) =>
+        field.value.slice(range.startOffset, range.endOffset),
+      ),
+    );
+  await expect.poll(highlightedComments).toEqual(["// topic version"]);
+
+  const chosenOutput = await resultEditor.inputValue();
+  await resultEditor.fill("const value = 2;\n".repeat(300) + "// edited at the end");
+  await resultEditor.evaluate((field) => {
+    field.scrollTop = field.scrollHeight;
+  });
+  await expect.poll(highlightedComments).toEqual(["// edited at the end"]);
+  await resultEditor.fill(chosenOutput);
   await conflict.getByRole("button", { name: "Save and mark resolved", exact: true }).click();
   await expect(conflict).toBeHidden();
-  assert.equal(git("show", ":another.txt"), "main title\ntopic version\n");
+  assert.equal(git("show", ":another.txt"), expectedOutput);
   await expect(page.getByRole("button", { name: "Continue merge", exact: true })).toBeEnabled();
   await page.getByRole("button", { name: "Refresh repository", exact: true }).click();
   await page.getByText("merge in progress", { exact: true }).waitFor();
@@ -1317,9 +1514,11 @@ try {
   });
 
   await largeConflict.getByText(/This content cannot be edited in the text preview/).waitFor();
-  await chooseSelect(
-    largeConflict.getByRole("combobox", { name: "Resolution choice", exact: true }),
-    "incoming",
+  await expect(largeConflict.getByRole("tab", { name: "Merge editor" })).toHaveCount(0);
+  await largeConflict.getByRole("tab", { name: "Incoming history", exact: true }).click();
+  await expect(largeConflict.getByRole("tabpanel")).toContainText("Text preview unavailable");
+  await expect(largeConflict.getByRole("tabpanel")).toContainText(
+    largeIncoming.length.toLocaleString("en"),
   );
   await largeConflict.getByRole("button", { name: "Save and mark resolved", exact: true }).click();
   await expect(largeConflict).toBeHidden();
@@ -1381,10 +1580,7 @@ try {
 
   const pickConflict = replayPage.getByRole("region", { name: "Resolve conflicts", exact: true });
 
-  await chooseSelect(
-    pickConflict.getByRole("combobox", { name: "Resolution choice", exact: true }),
-    "incoming",
-  );
+  await pickConflict.getByRole("tab", { name: "Picked commit", exact: true }).click();
   await pickConflict.getByRole("button", { name: "Save and mark resolved", exact: true }).click();
   await expect(pickConflict).toBeHidden();
   await replayPage.getByRole("button", { name: "Continue cherry-pick...", exact: true }).click();

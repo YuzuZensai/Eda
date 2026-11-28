@@ -15,6 +15,11 @@ import type { SshKey } from "@shared/identity/ssh";
 import { layoutCommitPage } from "../../repository/dag-layout";
 import { buildChangeTree } from "../../repository/change-tree";
 import { ChangeRow, DirectoryRow } from "../../features/changes/ChangeRows";
+import type { ResolveConflictRequest } from "@shared/workflows/workflow";
+import { ConflictResultView } from "../../features/changes/ConflictResultView";
+import { ConflictBlockEditor } from "../../features/changes/ConflictBlockEditor";
+import { readConflictText } from "../../features/changes/conflict-text";
+import { conflictSides } from "@shared/workflows/conflict-sides";
 import { DiffContent } from "../../features/diff/DiffContent";
 import { CommitDetails } from "../../features/diff/CommitDetails";
 import { CommitRow, WorkingTreeRow } from "../../features/history/CommitRow";
@@ -331,6 +336,68 @@ export function CodePreview() {
       <CodeBlock label={t("settings.componentPreviews.commandOutputExample")} wrap>
         {t("settings.componentPreviews.fetchingOriginReceivingObjects1004242UpdatedOriginMainNo")}
       </CodeBlock>
+    </div>
+  );
+}
+
+export function MergePreview() {
+  const [sample] = useState(() => {
+    const output = [
+      "export function greeting(name) {",
+      "<<<<<<< HEAD",
+      "  const text = name.trim();",
+      "=======",
+      "  const text = name.toUpperCase();",
+      ">>>>>>> topic",
+      '  if (!text) return "";',
+      "<<<<<<< HEAD",
+      "  return text;",
+      "=======",
+      '  return text + "!";',
+      ">>>>>>> topic",
+      "}",
+      "",
+    ].join("\n");
+    const parts = readConflictText(output, 7);
+    const base = "export function greeting(name) {\n  return name;\n}\n";
+    const version = (side: "current" | "incoming", oid: string) => {
+      const text = parts.flatMap((part) => (typeof part === "string" ? part : part[side])).join("");
+      return { text, bytes: text.length, mode: "100644", oid };
+    };
+    return {
+      parts,
+      preview: {
+        path: "greeting.js",
+        base: { text: base, bytes: base.length, mode: "100644", oid: "c".repeat(40) },
+        current: version("current", "a".repeat(40)),
+        incoming: version("incoming", "b".repeat(40)),
+        output,
+        outputKind: "file" as const,
+      },
+    };
+  });
+  const [parts, setParts] = useState(sample.parts);
+  const [choice, setChoice] = useState<ResolveConflictRequest["choice"]>("text");
+  const sides = conflictSides("merge");
+  return (
+    <div className="merge-editor mt-4 flex h-[480px] min-w-0 flex-col">
+      <ConflictResultView
+        preview={sample.preview}
+        choice={choice}
+        onChoose={setChoice}
+        sides={sides}
+      >
+        <ConflictBlockEditor
+          persistSplit={false}
+          parts={parts}
+          onChange={setParts}
+          busy={false}
+          markerSize={7}
+          markers={parts.some((part) => typeof part !== "string" && !part.selection)}
+          sides={sides}
+          branch="main"
+        />
+      </ConflictResultView>
     </div>
   );
 }
