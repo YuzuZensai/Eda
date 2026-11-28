@@ -690,6 +690,36 @@ html[data-custom-background="true"] .app-workspace-backdrop {
   --app-code-tint: transparent;
 }
 
+/* Tint the comparison and code while panel titles share the workspace backdrop. */
+html[data-custom-background="true"] .merge-editor {
+  --app-code-tint: color-mix(in srgb, var(--bg-inset) 64%, transparent);
+  --app-chrome-tint: color-mix(in srgb, var(--bg-raised) 80%, transparent);
+}
+
+html[data-custom-background="true"] .merge-comparison {
+  --app-content-tint: color-mix(in srgb, var(--bg-base) 18%, transparent);
+}
+
+html[data-custom-background="true"] .merge-comparison header {
+  background-color: color-mix(in srgb, var(--app-chrome-tint) 88%, var(--merge-side-color));
+}
+
+html[data-custom-background="true"] .merge-comparison .panel-rail {
+  --app-content-tint: var(--app-chrome-tint);
+}
+
+html[data-custom-background="true"] .merge-toolbar {
+  background-color: color-mix(in srgb, var(--bg-surface) 42%, transparent);
+}
+
+html[data-custom-background="true"] .merge-chunk[aria-current="true"] {
+  background-color: color-mix(
+    in srgb,
+    color-mix(in srgb, var(--bg-raised) 76%, var(--accent)) 84%,
+    transparent
+  );
+}
+
 html[data-custom-background="true"] .app-canvas {
   background-color: transparent;
 }

@@ -1,17 +1,26 @@
 import { useEffect, useId, useRef, useState } from "react";
 import { t } from "@shared/i18n";
-import { Button, CheckboxControl, Textarea } from "../../components/ui/index";
-import { VirtualRows } from "../../components/ui/display/VirtualRows";
-import { cx } from "../../components/ui/cx";
+import { CollapsiblePanel } from "../../components/layout/CollapsiblePanel";
+import { PanelHeader } from "../../components/layout/PanelHeader";
+import type { PanelControlsProps } from "../../components/layout/PanelControls";
+import { Split } from "../../components/layout/Split";
+import { useLayoutTransition } from "../../components/layout/hooks/useLayoutTransition";
+import { Button, IconButton, Textarea } from "../../components/ui/index";
+import { ChevronDownIcon, ChevronUpIcon } from "../../components/ui/icons";
+import { useCodeHighlights } from "../../components/ui/forms/useCodeHighlights";
+import { ConflictComparison } from "./ConflictComparison";
 import { revisionLabel } from "../../repository/reference-label";
 import { useRepositoryStore } from "../../stores/repository-store";
 import {
+  blockOutput,
   conflictOutput,
   readConflictText,
   type ConflictSide,
   type ConflictText,
   type LineSelection,
 } from "./conflict-text";
+
+type Pane = ConflictSide | "output";
 
 export function ConflictBlockEditor({
   parts,
@@ -21,6 +30,7 @@ export function ConflictBlockEditor({
   markers,
   sides,
   branch,
+  persistSplit = true,
 }: {
   parts: ConflictText;
   onChange: (value: ConflictText) => void;
@@ -29,7 +39,11 @@ export function ConflictBlockEditor({
   markers: boolean;
   sides: Record<ConflictSide, string>;
   branch: string | undefined;
+  persistSplit?: boolean;
 }) {
+  const transition = useLayoutTransition();
+  const [collapsed, setCollapsed] = useState({ current: false, incoming: false, output: false });
+  const [maximized, setMaximized] = useState<Pane | null>(null);
   const editorId = useId();
   const editor = useRef<HTMLTextAreaElement>(null);
   const blocks = parts.filter((part) => typeof part !== "string");
@@ -45,41 +59,93 @@ export function ConflictBlockEditor({
   const block = blocks[index];
   const undecided = blocks.some((part) => !part.selection);
   const showMarkers = manual || !undecided;
+  const output = conflictOutput(parts, showMarkers);
+  const before = block ? conflictOutput(parts.slice(0, parts.indexOf(block)), showMarkers) : "";
+  const start = before.replace(/\r\n?/g, "\n").length;
+  const chunkLength = block ? blockOutput(block, showMarkers).replace(/\r\n?/g, "\n").length : 0;
+  useCodeHighlights(editor, output, { start, end: start + chunkLength });
+
   const incoming = useRepositoryStore((state) =>
     revisionLabel(state.pages, block?.labels.incoming ?? ""),
   );
   const labels = {
-    current: block?.labels.current === "HEAD" ? branch : block?.labels.current,
+    current: block?.labels.current === "HEAD" ? (branch ?? "HEAD") : block?.labels.current,
     incoming,
   };
+
+  const controls = (
+    pane: Pane,
+    name: string,
+    collapseDirection: PanelControlsProps["collapseDirection"],
+  ) => {
+    const maximizedPane = block ? maximized : null;
+    const hidden = maximizedPane ? maximizedPane !== pane : collapsed[pane];
+    let state: PanelControlsProps["state"] = "normal";
+    if (hidden) state = "collapsed";
+    else if (maximizedPane === pane) state = "maximized";
+    return {
+      name,
+      state,
+      collapseDirection,
+      onToggleCollapse: () =>
+        transition(() => {
+          setMaximized(null);
+          setCollapsed((previous) => ({ ...previous, [pane]: !hidden }));
+        }),
+      ...(block && {
+        onToggleMaximize: () =>
+          transition(() => {
+            setMaximized((previous) => (previous === pane ? null : pane));
+          }),
+      }),
+    };
+  };
+  const panels = {
+    current: controls("current", sides.current, "left"),
+    incoming: controls("incoming", sides.incoming, "right"),
+  };
+  const outputPanel = controls("output", t("conflicts.resolvedOutput"), "down");
+  const outputCollapsed = outputPanel.state === "collapsed";
+  const comparisonCollapsed =
+    !block || (panels.current.state === "collapsed" && panels.incoming.state === "collapsed");
+
+  const railHeight = block ? "h-[calc(var(--panel-rail-size)*2)]" : "h-(--panel-rail-size)";
+  let collapsedSplit: "first" | "second" | undefined;
+  if (comparisonCollapsed) collapsedSplit = "first";
+  else if (outputCollapsed) collapsedSplit = "second";
 
   useEffect(() => {
     const field = editor.current;
     if (!field || !block) return;
-    const before = conflictOutput(parts.slice(0, parts.indexOf(block)), showMarkers);
     const line = before.split("\n").length - 1;
     field.scrollTop = line * parseFloat(getComputedStyle(field).lineHeight);
     if (manual) {
-      const offset = before.replaceAll("\r\n", "\n").length;
-      field.setSelectionRange(offset, offset);
+      field.setSelectionRange(start, start);
       field.focus({ preventScroll: true });
     }
   }, [index, manual]);
 
-  const choose = (selection: LineSelection | null, advance: boolean) => {
+  const choose = (chunk: number, selection: LineSelection | null, advance: boolean) => {
+    const block = blocks[chunk];
     if (!block) return;
-    setUndo({ parts, position: index });
+    setUndo({ parts, position: chunk });
     onChange(parts.map((part) => (part === block ? { ...block, selection } : part)));
     if (advance) {
-      const next = blocks.findIndex((part, i) => i > index && !part.selection);
-      const first = blocks.findIndex((part, i) => i < index && !part.selection);
-      if (next >= 0 || first >= 0) setPosition(next >= 0 ? next : first);
+      const next = blocks.findIndex((part, i) => i > chunk && !part.selection);
+      const first = blocks.findIndex((part, i) => i < chunk && !part.selection);
+      if (next >= 0 || first >= 0) {
+        setPosition(next >= 0 ? next : first);
+        return;
+      }
     }
+    setPosition(chunk);
   };
 
-  const chooseSide = (side: ConflictSide | "both") => {
+  const chooseSide = (chunk: number, side: ConflictSide | "both") => {
+    const block = blocks[chunk];
     if (!block) return;
     choose(
+      chunk,
       {
         current: block.current.map(() => side !== "incoming"),
         incoming: block.incoming.map(() => side !== "current"),
@@ -88,134 +154,48 @@ export function ConflictBlockEditor({
     );
   };
 
-  const toggle = (side: ConflictSide, line: number) => {
+  const toggle = (chunk: number, side: ConflictSide, line: number) => {
+    const block = blocks[chunk];
     if (!block) return;
     const selected = block.selection ?? { current: [], incoming: [] };
     const picked = [...selected[side]];
     picked[line] = !picked[line];
     const next = { ...selected, [side]: picked };
-    choose(next.current.some(Boolean) || next.incoming.some(Boolean) ? next : null, false);
+    choose(chunk, next.current.some(Boolean) || next.incoming.some(Boolean) ? next : null, false);
   };
 
   return (
     <>
       {block && (
-        <section
-          className="flex min-h-32 flex-1 flex-col gap-2"
-          aria-label={t("conflicts.compareChanges")}
-        >
-          <div className="flex flex-wrap items-center gap-2">
-            <h3 className="mr-auto text-sm font-semibold" aria-live="polite">
-              {t("conflicts.blockPosition", { position: index + 1, total: blocks.length })}
-            </h3>
-
-            {blocks.length > 1 && (
-              <>
-                <Button
-                  size="sm"
-                  disabled={busy || index === 0}
-                  onClick={() => setPosition(index - 1)}
-                >
-                  {t("conflicts.previous")}
-                </Button>
-                <Button
-                  size="sm"
-                  disabled={busy || index + 1 >= blocks.length}
-                  onClick={() => setPosition(index + 1)}
-                >
-                  {t("common.next")}
-                </Button>
-              </>
-            )}
-            <Button size="sm" disabled={busy} onClick={() => chooseSide("both")}>
-              {t("conflicts.useBoth")}
-            </Button>
-          </div>
-
-          <div className="grid min-h-0 flex-1 grid-cols-2 divide-x divide-border-subtle overflow-hidden rounded border border-border-subtle bg-bg-inset">
-            {(["current", "incoming"] as const).map((side) => (
-              <section key={side} className="flex min-h-0 min-w-0 flex-col overflow-hidden">
-                <div className="flex items-center justify-between gap-2 border-b border-border-subtle bg-bg-surface px-3 py-1">
-                  <h4 className="flex min-w-0 items-baseline gap-2 whitespace-nowrap text-xs font-semibold">
-                    <span className="truncate" title={sides[side]}>
-                      {sides[side]}
-                    </span>
-                    {labels[side] && (
-                      <span
-                        title={labels[side]}
-                        className="truncate font-mono font-normal text-text-secondary"
-                      >
-                        {labels[side]}
-                      </span>
-                    )}
-                  </h4>
-                  <Button
-                    size="sm"
-                    variant="quiet"
-                    disabled={busy}
-                    aria-label={t("conflicts.use", { value1: sides[side].toLowerCase() })}
-                    onClick={() => chooseSide(side)}
-                  >
-                    {t(side === "current" ? "conflicts.useCurrent" : "conflicts.useIncoming")}
-                  </Button>
-                </div>
-                {block[side].length > 0 ? (
-                  <VirtualRows
-                    key={index}
-                    ariaLabel={sides[side]}
-                    items={block[side]}
-                    rowHeight={24}
-                    className="min-h-0 flex-1 font-mono text-xs"
-                    renderRow={(text, line) => (
-                      <label
-                        key={line}
-                        className={cx(
-                          "flex h-6 cursor-pointer items-center gap-2 px-3 hover:bg-bg-raised focus-within:bg-bg-raised",
-                          block.selection?.[side][line] &&
-                            (side === "current" ? "bg-accent-muted" : "bg-git-modified/15"),
-                        )}
-                      >
-                        <CheckboxControl
-                          disabled={busy}
-                          checked={!!block.selection?.[side][line]}
-                          aria-label={t("conflicts.includeLine", {
-                            side: sides[side],
-                            line: line + 1,
-                          })}
-                          aria-description={text.trimEnd()}
-                          onChange={() => toggle(side, line)}
-                        />
-                        <span
-                          aria-hidden="true"
-                          className="min-w-4 select-none text-right text-text-tertiary"
-                        >
-                          {line + 1}
-                        </span>
-                        <code className="whitespace-pre">{text.replace(/\r?\n$/, "")}</code>
-                      </label>
-                    )}
-                  />
-                ) : (
-                  <p className="p-3 text-xs text-text-secondary">{t("conflicts.emptySide")}</p>
-                )}
-              </section>
-            ))}
-          </div>
-        </section>
-      )}
-
-      <div className="flex min-h-32 flex-[1.3] flex-col gap-1 text-xs">
-        <div className="flex min-h-7 items-center gap-2">
-          <label htmlFor={editorId} className="font-semibold">
-            {t("conflicts.resolvedOutput")}
-          </label>
-          {block && (
-            <span className="mr-auto text-text-secondary" role="status">
-              {t("conflicts.chosenChanges", {
-                chosen: blocks.filter((part) => part.selection).length,
-                total: blocks.length,
-              })}
-            </span>
+        <div className="merge-toolbar flex min-h-7 shrink-0 flex-wrap items-center gap-2 border-b border-border-subtle bg-bg-surface px-3 py-0.5 text-xs text-text-secondary">
+          <span role="status" className="mr-auto">
+            {t("conflicts.chosenChanges", {
+              chosen: blocks.filter((part) => part.selection).length,
+              total: blocks.length,
+            })}
+          </span>
+          {blocks.length > 1 && (
+            <div className="flex items-center gap-1">
+              <span className="text-text-secondary" aria-live="polite">
+                {t("conflicts.blockPosition", { position: index + 1, total: blocks.length })}
+              </span>
+              <IconButton
+                size="xs"
+                disabled={busy || index === 0}
+                title={t("conflicts.previous")}
+                aria-label={t("conflicts.previous")}
+                icon={<ChevronUpIcon size={14} />}
+                onClick={() => setPosition(index - 1)}
+              />
+              <IconButton
+                size="xs"
+                disabled={busy || index + 1 >= blocks.length}
+                title={t("common.next")}
+                aria-label={t("common.next")}
+                icon={<ChevronDownIcon size={14} />}
+                onClick={() => setPosition(index + 1)}
+              />
+            </div>
           )}
           {undo && (
             <Button
@@ -231,39 +211,86 @@ export function ConflictBlockEditor({
               {t("conflicts.undoChoice")}
             </Button>
           )}
-          {undecided && (
-            <Button
-              size="sm"
-              variant="quiet"
-              disabled={busy}
-              aria-pressed={manual}
-              onClick={() => setManual(!manual)}
-            >
-              {t(manual ? "conflicts.showPreview" : "conflicts.editMarkers")}
-            </Button>
-          )}
         </div>
+      )}
 
-        <Textarea
-          id={editorId}
-          ref={editor}
-          wrap="off"
-          spellCheck={false}
-          disabled={busy}
-          readOnly={!showMarkers}
-          value={conflictOutput(parts, showMarkers)}
-          placeholder={undecided ? t("conflicts.chooseLines") : undefined}
-          onChange={(event) => {
-            setUndo(null);
-            onChange(readConflictText(event.target.value, markerSize));
-          }}
-          surface="base"
-          className="min-h-24 flex-1 resize-none font-mono"
-        />
-      </div>
+      <Split
+        direction="vertical"
+        storageKey="eda.layout.merge-output"
+        persist={persistSplit}
+        label={t("conflicts.resizeOutput")}
+        defaultFraction={0.62}
+        minFirst={128}
+        minSecond={104}
+        className={
+          comparisonCollapsed && outputCollapsed ? `${railHeight} shrink-0` : "min-h-32 flex-1"
+        }
+        collapsed={collapsedSplit}
+        collapsedSize={block ? "var(--panel-rail-size)" : "0px"}
+        first={
+          block && (
+            <ConflictComparison
+              parts={parts}
+              blocks={blocks}
+              index={index}
+              busy={busy}
+              sides={sides}
+              labels={labels}
+              panels={panels}
+              onChoose={chooseSide}
+              onToggle={toggle}
+              onReopen={(chunk) => choose(chunk, null, false)}
+            />
+          )
+        }
+        second={
+          <CollapsiblePanel
+            collapsed={outputCollapsed}
+            name={outputPanel.name}
+            onExpand={outputPanel.onToggleCollapse}
+            horizontal
+          >
+            <section className="app-surface-panel flex h-full min-h-0 flex-col">
+              <PanelHeader
+                title={<label htmlFor={editorId}>{outputPanel.name}</label>}
+                controls={outputPanel}
+              >
+                <span className="ml-auto" />
+                {undecided && (
+                  <Button
+                    size="sm"
+                    variant="quiet"
+                    disabled={busy}
+                    aria-pressed={manual}
+                    onClick={() => setManual(!manual)}
+                  >
+                    {t(manual ? "conflicts.showPreview" : "conflicts.editMarkers")}
+                  </Button>
+                )}
+              </PanelHeader>
+              <Textarea
+                id={editorId}
+                ref={editor}
+                wrap="off"
+                spellCheck={false}
+                disabled={busy}
+                readOnly={!showMarkers}
+                value={output}
+                placeholder={undecided ? t("conflicts.chooseLines") : undefined}
+                onChange={(event) => {
+                  setUndo(null);
+                  onChange(readConflictText(event.target.value, markerSize));
+                }}
+                surface="base"
+                className="app-surface-code min-h-0 flex-1 resize-none! rounded-none! border-0 font-mono focus-visible:-outline-offset-2"
+              />
+            </section>
+          </CollapsiblePanel>
+        }
+      />
 
       {markers && (showMarkers || !block) && (
-        <p className="text-xs text-git-modified">{t("conflicts.markersRemain")}</p>
+        <p className="px-3 py-1 text-xs text-git-modified">{t("conflicts.markersRemain")}</p>
       )}
     </>
   );

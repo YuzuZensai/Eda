@@ -5,6 +5,7 @@ export function CollapsiblePanel({
   collapsed,
   name,
   horizontal = false,
+  side = "left",
   onExpand,
   children,
   badge,
@@ -12,6 +13,7 @@ export function CollapsiblePanel({
   collapsed: boolean;
   name: string;
   horizontal?: boolean;
+  side?: "left" | "right";
   onExpand: () => void;
   children: ReactNode;
   badge?: string | undefined;
@@ -50,7 +52,7 @@ export function CollapsiblePanel({
       <div className="panel-rail absolute inset-0" inert={!collapsed} aria-hidden={!collapsed}>
         <CollapsedRail
           name={name}
-          side="left"
+          side={side}
           horizontal={horizontal}
           onExpand={onExpand}
           badge={badge}

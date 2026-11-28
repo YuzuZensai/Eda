@@ -258,7 +258,7 @@ export function ConflictEditor({
   return (
     <section
       aria-label={t("conflicts.title")}
-      className="app-canvas flex min-h-0 flex-1 flex-col bg-bg-base"
+      className="merge-editor app-canvas flex min-h-0 flex-1 flex-col bg-bg-base"
     >
       <header className="flex min-h-11 shrink-0 flex-wrap items-center gap-3 border-b border-border-subtle bg-bg-surface px-3 py-1.5">
         <IconButton

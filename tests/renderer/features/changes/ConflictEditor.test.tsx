@@ -19,6 +19,7 @@ it("navigates conflicts, keeps surrounding text and diff3 bases out of the chose
     "pre",
     "<<<<<<< HEAD",
     "one",
+    "one more",
     "||||||| base",
     "ancestor",
     "=======",
@@ -26,7 +27,6 @@ it("navigates conflicts, keeps surrounding text and diff3 bases out of the chose
     ">>>>>>> topic",
     "between",
     "<<<<<<< HEAD",
-    "two",
     "=======",
     "other two",
     ">>>>>>> topic",
@@ -65,8 +65,10 @@ it("navigates conflicts, keeps surrounding text and diff3 bases out of the chose
   const element = document.createElement("div");
   document.body.append(element);
   const root = createRoot(element);
-  const button = (name: string) =>
-    [...document.querySelectorAll("button")].find(
+  const chunk = (number: number) =>
+    element.querySelector<HTMLElement>(`[role="group"][aria-label="Conflict ${number}"]`)!;
+  const button = (name: string, within: ParentNode = element) =>
+    [...within.querySelectorAll("button")].find(
       (control) => (control.getAttribute("aria-label") ?? control.textContent) === name,
     )!;
   const outputText = () => document.querySelector("textarea")?.value.replaceAll("\r\n", "\n");
@@ -79,16 +81,32 @@ it("navigates conflicts, keeps surrounding text and diff3 bases out of the chose
     await act(async () => button("Edit conflict markers").click());
     expect(outputText()).toBe(output.replaceAll("\r\n", "\n"));
     await act(async () => button("Show merged preview").click());
-    await act(async () => button("Next").click());
+    expect(chunk(1).textContent).toContain("Unresolved");
+    expect(chunk(2).textContent).toContain("Unresolved");
+    const comparison = element.querySelector('[aria-label="File comparison"]')!;
+    expect(comparison.textContent).toContain("between");
+    expect(comparison.textContent).not.toContain("ancestor");
     expect(
-      document.querySelector('[aria-label="Compare conflicting changes"]')?.textContent,
-    ).toContain("other two");
-    await act(async () => button("Use incoming content").click());
+      comparison
+        .querySelector('[aria-label="Incoming content, line 4"]')
+        ?.getAttribute("aria-description"),
+    ).toBe("other two");
+
+    expect(comparison.textContent).toContain("No lines on this side");
+    await act(async () => button("Use current content", chunk(2)).click());
+    expect(chunk(2).textContent).toContain("Resolved");
+    expect(outputText()).toBe("pre\nancestor\nbetween\nend\n");
     await act(async () => button("Undo last choice").click());
-    expect(
-      document.querySelector('[aria-label="Compare conflicting changes"]')?.textContent,
-    ).toContain("other two");
-    await act(async () => button("Use incoming content").click());
+    await act(async () => button("Previous").click());
+    await act(async () => button("Next").click());
+    expect(chunk(2).getAttribute("aria-current")).toBe("true");
+    await act(async () => button("Use incoming content", chunk(2)).click());
+    expect(outputText()).toBe("pre\nancestor\nbetween\nother two\nend\n");
+    expect(chunk(1).getAttribute("aria-current")).toBe("true");
+    await act(async () => button("Reopen", chunk(2)).click());
+    expect(outputText()).toBe("pre\nancestor\nbetween\nend\n");
+    await act(async () => button("Undo last choice").click());
+    expect(outputText()).toBe("pre\nancestor\nbetween\nother two\nend\n");
     await act(async () => root.render(null));
     useRepositoryStore.setState({ identityId: "another profile" });
     await act(async () =>
@@ -104,7 +122,7 @@ it("navigates conflicts, keeps surrounding text and diff3 bases out of the chose
     expect(outputText()).toBe("pre\nancestor\nbetween\nother two\nend\n");
     await act(async () => button("Save output").click());
     expect(workingText).toBe(
-      output.slice(0, output.indexOf("<<<<<<< HEAD\r\ntwo")) + "other two\r\nend\r\n",
+      output.slice(0, output.lastIndexOf("<<<<<<< HEAD")) + "other two\r\nend\r\n",
     );
     expect(button("Save and mark resolved").disabled).toBe(true);
     await act(async () => button("Use both in order").click());
@@ -113,7 +131,7 @@ it("navigates conflicts, keeps surrounding text and diff3 bases out of the chose
       repositoryId: "repo",
       token: "one.txt",
       choice: "text",
-      text: "pre\r\none\r\nother one\r\nbetween\r\nother two\r\nend\r\n",
+      text: "pre\r\none\r\none more\r\nother one\r\nbetween\r\nother two\r\nend\r\n",
       stage: true,
     });
     expect(selectChange).toHaveBeenCalledWith(changes[1], "conflicted");

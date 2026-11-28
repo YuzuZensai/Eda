@@ -69,6 +69,7 @@ export function VirtualRows<T>({
   measurementKey,
   revealIndex,
   revealKey = revealIndex,
+  revealAlign = "nearest",
   scrollKey,
   ariaLabel = t("virtualRows.scrollableRows"),
 }: {
@@ -84,6 +85,7 @@ export function VirtualRows<T>({
   measureRows?: boolean;
   measurementKey?: number;
   revealIndex?: number | undefined;
+  revealAlign?: "nearest" | "start";
   revealKey?: string | number | undefined;
   scrollKey?: string | undefined;
   ariaLabel?: string;
@@ -251,7 +253,8 @@ export function VirtualRows<T>({
     const top = offsets?.[index] ?? index * rowHeight;
     const bottom = offsets?.[index + 1] ?? top + rowHeight;
 
-    revealRange(element, top, bottom);
+    if (revealAlign === "start") element.scrollTop = top;
+    else revealRange(element, top, bottom);
   });
   useEffect(() => {
     reveal();

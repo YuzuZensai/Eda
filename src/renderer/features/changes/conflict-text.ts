@@ -73,3 +73,68 @@ export function conflictOutput(parts: ConflictText, keepMarkers: boolean): strin
     .map((part) => (typeof part === "string" ? part : blockOutput(part, keepMarkers)))
     .join("");
 }
+
+type ComparisonRow =
+  | { kind: "header"; chunk: number }
+  | { kind: "fold"; partIndex: number; count: number }
+  | { kind: "context"; text: string; current: number; incoming: number }
+  | { kind: "change"; chunk: number; offset: number; current: number; incoming: number };
+
+export function conflictComparison(
+  parts: ConflictText,
+  expanded: ReadonlySet<number>,
+  singleSide?: ConflictSide,
+) {
+  const rows: ComparisonRow[] = [];
+  const headers: number[] = [];
+  let current = 1;
+  let incoming = 1;
+
+  for (const [partIndex, part] of parts.entries()) {
+    if (typeof part === "string") {
+      const context = lines(part);
+      const leading = partIndex === 0 ? 0 : 3;
+      const trailing = partIndex === parts.length - 1 ? 0 : 3;
+      const hidden = context.length - leading - trailing;
+      for (let offset = 0; offset < context.length; offset++) {
+        if (offset === leading && hidden > 3) {
+          rows.push({ kind: "fold", partIndex, count: hidden });
+          if (!expanded.has(partIndex)) {
+            offset += hidden - 1;
+            continue;
+          }
+        }
+        rows.push({
+          kind: "context",
+          text: context[offset]!,
+          current: current + offset,
+          incoming: incoming + offset,
+        });
+      }
+      current += context.length;
+      incoming += context.length;
+      continue;
+    }
+
+    const chunk = headers.length;
+    headers.push(rows.length);
+    rows.push({ kind: "header", chunk });
+    const count = Math.max(
+      1,
+      singleSide ? part[singleSide].length : Math.max(part.current.length, part.incoming.length),
+    );
+    for (let offset = 0; offset < count; offset++) {
+      rows.push({
+        kind: "change",
+        chunk,
+        offset,
+        current: current + offset,
+        incoming: incoming + offset,
+      });
+    }
+    current += part.current.length;
+    incoming += part.incoming.length;
+  }
+
+  return { rows, headers };
+}

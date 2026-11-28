@@ -14,7 +14,7 @@ export type PanelState = "normal" | "maximized" | "collapsed";
 export interface PanelControlsProps {
   name: string;
   state: PanelState;
-  onToggleMaximize: () => void;
+  onToggleMaximize?: () => void;
   onToggleCollapse?: () => void;
   collapseDirection: "left" | "right" | "up" | "down";
 }
@@ -52,15 +52,17 @@ export function PanelControls({
         />
       )}
 
-      <IconButton
-        size="xs"
-        onClick={onToggleMaximize}
-        className={state === "maximized" ? "bg-accent-muted text-accent-text" : undefined}
-        aria-label={`${state === "maximized" ? t("layout.panelControls.restore") : t("layout.panelControls.maximize")} ${name}`}
-        title={`${state === "maximized" ? t("layout.panelControls.restore") : t("layout.panelControls.maximize")} ${name}`}
-        aria-pressed={state === "maximized"}
-        icon={<MaximizeGlyph size={12} aria-hidden />}
-      />
+      {onToggleMaximize && (
+        <IconButton
+          size="xs"
+          onClick={onToggleMaximize}
+          className={state === "maximized" ? "bg-accent-muted text-accent-text" : undefined}
+          aria-label={`${state === "maximized" ? t("layout.panelControls.restore") : t("layout.panelControls.maximize")} ${name}`}
+          title={`${state === "maximized" ? t("layout.panelControls.restore") : t("layout.panelControls.maximize")} ${name}`}
+          aria-pressed={state === "maximized"}
+          icon={<MaximizeGlyph size={12} aria-hidden />}
+        />
+      )}
     </span>
   );
 }

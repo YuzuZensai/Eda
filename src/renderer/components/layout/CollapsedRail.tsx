@@ -1,7 +1,7 @@
 import { t } from "@shared/i18n";
 import { ButtonBase } from "../ui/actions/ButtonBase";
 import { cx } from "../ui/cx";
-import { ChevronLeftIcon, ChevronRightIcon } from "../ui/index";
+import { ChevronDownIcon, ChevronLeftIcon, ChevronRightIcon, ChevronUpIcon } from "../ui/index";
 
 export function CollapsedRail({
   name,
@@ -16,6 +16,9 @@ export function CollapsedRail({
   side: "left" | "right";
   horizontal?: boolean;
 }) {
+  const Chevron = horizontal
+    ? { left: ChevronUpIcon, right: ChevronDownIcon }[side]
+    : { left: ChevronLeftIcon, right: ChevronRightIcon }[side];
   return (
     <ButtonBase
       type="button"
@@ -38,7 +41,7 @@ export function CollapsedRail({
         aria-hidden="true"
         className="ui-interactive text-text-tertiary group-hover:text-text-primary"
       >
-        {side === "left" ? <ChevronLeftIcon size={12} /> : <ChevronRightIcon size={12} />}
+        <Chevron size={12} />
       </span>
 
       {badge && (

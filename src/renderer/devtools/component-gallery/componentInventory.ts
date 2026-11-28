@@ -196,6 +196,7 @@ export const COMPONENT_GROUPS: {
       "ChangesPanel",
       "CommitBox",
       "ConflictBlockEditor",
+      "ConflictComparison",
       "ConflictEditor",
       "DiscardDialog",
       "IgnoreDialog",
