@@ -1,13 +1,20 @@
 import { electron } from "../helpers/fixture-electron.ts";
 import { fixtureEnvironment } from "../helpers/fixture-environment.ts";
+import { gpgFixturePath } from "../helpers/gpg-fixture-path.ts";
 import { trustFixture } from "./helpers/trust.ts";
 import { finishOnboarding } from "./helpers/onboarding.ts";
 import { execFileSync } from "node:child_process";
 import { mkdtemp, mkdir, writeFile, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { dirname, join } from "node:path";
 import assert from "node:assert/strict";
 import { expect, type ElectronApplication } from "playwright/test";
+
+const gpgExecutable =
+  process.platform === "win32"
+    ? execFileSync("where.exe", ["$PATH:gpg.exe"], { encoding: "utf8" }).trim().split(/\r?\n/)[0]
+    : "gpg";
+if (!gpgExecutable) throw new Error("The signing fixture requires GPG on PATH.");
 
 const root = await mkdtemp(join(tmpdir(), "eda-signing-keys-"));
 const repository = join(root, "signed-repository");
@@ -21,22 +28,24 @@ await writeFile(
 );
 const env = {
   ...fixtureEnvironment(root),
-  GNUPGHOME: verificationHome,
+  GNUPGHOME: gpgFixturePath(verificationHome, gpgExecutable),
 };
+const gpgSigningHome = gpgFixturePath(signingHome, gpgExecutable);
 const gpg = (...args: string[]) =>
-  execFileSync("gpg", ["--homedir", signingHome, "--batch", ...args], {
+  execFileSync(gpgExecutable, ["--homedir", gpgSigningHome, "--batch", ...args], {
     env,
     encoding: "utf8",
     stdio: "pipe",
   });
 const git = (...args: string[]) =>
   execFileSync("git", ["-C", repository, ...args], {
-    env: { ...env, GNUPGHOME: signingHome, GIT_COMMITTER_EMAIL: `noreply@${"github.com"}` },
+    env: { ...env, GNUPGHOME: gpgSigningHome, GIT_COMMITTER_EMAIL: `noreply@${"github.com"}` },
     encoding: "utf8",
     stdio: "pipe",
   });
 let app: ElectronApplication | undefined;
 try {
+  git("config", "--global", "gpg.openpgp.program", gpgExecutable.replaceAll("\\", "/"));
   gpg(
     "--pinentry-mode",
     "loopback",
@@ -115,8 +124,8 @@ try {
   assert.equal(result.value.fingerprint, fingerprint);
   assert.equal(result.value.committerEmail, `noreply@${"github.com"}`);
   const untouched = execFileSync(
-    "gpg",
-    ["--homedir", verificationHome, "--batch", "--with-colons", "--list-keys"],
+    gpgExecutable,
+    ["--homedir", env.GNUPGHOME, "--batch", "--with-colons", "--list-keys"],
     { env, encoding: "utf8", stdio: "pipe" },
   );
   assert.ok(!untouched.includes(fingerprint), "Discovery must not import into the global keyring");
@@ -125,10 +134,16 @@ try {
   );
 } finally {
   await app?.close();
-  try {
-    execFileSync("gpgconf", ["--homedir", signingHome, "--kill", "gpg-agent"], { stdio: "ignore" });
-  } catch {
-    /* The fixture agent may have exited already. */
+  const gpgconf = join(
+    dirname(gpgExecutable),
+    process.platform === "win32" ? "gpgconf.exe" : "gpgconf",
+  );
+  for (const home of [gpgSigningHome, env.GNUPGHOME]) {
+    try {
+      execFileSync(gpgconf, ["--homedir", home, "--kill", "gpg-agent"], { env, stdio: "ignore" });
+    } catch {
+      /* The fixture agent may have exited already. */
+    }
   }
   await rm(root, { recursive: true, force: true });
 }

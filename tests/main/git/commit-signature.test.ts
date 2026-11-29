@@ -12,19 +12,12 @@ import {
 } from "@main/git/security/commit-signature";
 import { SshService } from "@main/ssh/ssh-service";
 import { createTempRepo, resolveTestGitEngine } from "../../helpers/temp-repo";
+import { gpgFixturePath } from "../../helpers/gpg-fixture-path";
 import { FakeProcessRunner } from "../../helpers/fake-process-runner";
 
 const fingerprint = "A".repeat(40);
 const valid = `[GNUPG:] VALIDSIG ${fingerprint} 2026-11-06 1793923200 0 4 0 22 8 00 ${fingerprint}`;
 const good = `[GNUPG:] GOODSIG ${fingerprint.slice(-16)} Sample%20Author <sample@example.test>`;
-
-function gpgFixturePath(path: string, executable: string, platform = process.platform): string {
-  if (platform !== "win32" || !/\/usr\/bin\//i.test(executable.replaceAll("\\", "/"))) return path;
-
-  return path
-    .replaceAll("\\", "/")
-    .replace(/^([A-Za-z]):/, (_, drive: string) => `/${drive.toLowerCase()}`);
-}
 
 it.each([
   [
