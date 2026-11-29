@@ -73,6 +73,7 @@ export function ReferenceSidebar({
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [checkoutError, setCheckoutError] = useState<string | null>(null);
+  const [checkingOut, setCheckingOut] = useState(false);
   const checkoutPending = useRef(false);
   const [revision, setRevision] = useState(0);
   const tags = useTagReferences(repositoryId, profileId, localTags, revision, pending);
@@ -154,6 +155,7 @@ export function ReferenceSidebar({
   const checkout = async (branch: BranchSummary) => {
     if (checkoutPending.current) return;
     checkoutPending.current = true;
+    setCheckingOut(true);
     setCheckoutError(null);
 
     try {
@@ -177,6 +179,7 @@ export function ReferenceSidebar({
       setCheckoutError([errorMessage(failure), errorAction(failure)].filter(Boolean).join(" "));
     } finally {
       checkoutPending.current = false;
+      setCheckingOut(false);
     }
   };
 
@@ -374,6 +377,7 @@ export function ReferenceSidebar({
                         <ReferenceRow
                           key={item.name}
                           item={item}
+                          disabled={checkingOut && group.key !== "tags"}
                           graphColor={commitColors.get(item.oid)}
                           {...(group.key === "tags" &&
                             showTagSignatures && {

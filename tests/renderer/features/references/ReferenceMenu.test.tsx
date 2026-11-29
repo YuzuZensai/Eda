@@ -307,28 +307,29 @@ it("shows a checkout failure and does not refresh the repository", async () => {
   expect(refresh).not.toHaveBeenCalled();
 });
 
-it("does not start another checkout while the first double-click checkout is pending", async () => {
-  let finish!: (result: ReturnType<typeof ok<void>>) => void;
-  checkoutBranch.mockImplementationOnce(
-    () =>
-      new Promise((resolve) => {
-        finish = resolve;
-      }),
-  );
-
+it("allows a second branch checkout once the first checkout finishes refreshing", async () => {
+  const refreshing = deferred<void>();
+  refresh.mockReturnValueOnce(refreshing.promise);
   await act(async () => root.render(<ReferenceSidebar repositoryId="repo" />));
-  const row = container.querySelector<HTMLButtonElement>(
-    '[aria-label="Inspect branch feature/topic"]',
-  )!;
+
+  const branchRow = (name: string) =>
+    container.querySelector<HTMLButtonElement>(`[aria-label="Inspect branch ${name}"]`)!;
+  const doubleClick = (name: string) =>
+    branchRow(name).dispatchEvent(new MouseEvent("dblclick", { bubbles: true }));
 
   await act(async () => {
-    row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, button: 0 }));
-    row.dispatchEvent(new MouseEvent("dblclick", { bubbles: true, button: 0 }));
+    doubleClick(remote.name);
+    doubleClick(remote.name);
   });
-
   expect(checkoutBranch).toHaveBeenCalledOnce();
-  await act(async () => finish(ok(undefined)));
   expect(refresh).toHaveBeenCalledOnce();
+  expect(branchRow(local.name).disabled).toBe(true);
+
+  await act(async () => refreshing.resolve());
+  expect(branchRow(local.name).disabled).toBe(false);
+  await act(async () => doubleClick(local.name));
+  expect(checkoutBranch).toHaveBeenCalledTimes(2);
+  expect(checkoutBranch).toHaveBeenLastCalledWith({ repositoryId: "repo", name: local.name });
 });
 
 it.each([

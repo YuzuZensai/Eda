@@ -20,6 +20,7 @@ interface SignatureContext {
 
 export function ReferenceRow({
   item,
+  disabled,
   graphColor,
   selected,
   onActions,
@@ -28,6 +29,7 @@ export function ReferenceRow({
   signatureContext,
 }: {
   item: BranchSummary | TagReference;
+  disabled?: boolean;
   graphColor?: string | undefined;
   selected: boolean;
   onActions: (target: ReferenceTarget) => void;
@@ -84,6 +86,7 @@ export function ReferenceRow({
 
   return (
     <ListItemButton
+      disabled={disabled}
       title={[
         t("referenceSidebar.inspect", {
           name: item.name,
