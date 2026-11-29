@@ -83,7 +83,7 @@ try {
 
   await page.reload();
   await page.waitForFunction(() => document.documentElement.dataset["appearance"] === "dark");
-  await page.evaluate(() => window.dispatchEvent(new Event("eda:start-tour")));
+  await page.getByRole("button", { name: "Take a tour", exact: true }).click();
 
   const frame = page.frameLocator('iframe[title="Interactive Eda tutorial"]');
   await frame.getByRole("heading", { name: "Your way around Eda" }).waitFor();
@@ -94,11 +94,6 @@ try {
   await frame.getByRole("button", { name: "Open Hello Eda", exact: true }).click();
   await frame.getByRole("heading", { name: "Meet your workspace", exact: true }).waitFor();
   await frame.locator('[data-testid="commit-graph"]').waitFor();
-  await frame.locator("body").evaluate((body) => {
-    const style = document.createElement("style");
-    style.textContent = ".ui-spotlight-motion, .ui-coachmark-motion { display: none !important; }";
-    body.append(style);
-  });
 
   const workspace = frame.locator("#demo-workspace");
   await page.waitForFunction(() => {
@@ -114,6 +109,11 @@ try {
   await workspace.screenshot({
     path: resolve(output, "eda-preview-dark.png"),
     animations: "disabled",
+    style: `
+      .ui-spotlight-motion, .ui-coachmark-motion,
+      .window-titlebar > span .text-git-deleted { display: none !important; }
+      .window-titlebar[data-platform="mac"] { padding-left: var(--space-3); }
+    `,
   });
   console.log("Wrote screenshots/eda-preview-dark.png");
 

@@ -15,7 +15,7 @@
 </div>
 
 <div align="center">
-  <img alt="Eda showing a repository's commit history and working tree in dark mode with a sakura background and pink accents" src="screenshots/eda-preview-dark.png" />
+  <img alt="Eda in dark mode showing the Hello Eda commit graph and two unstaged files against a sakura background" src="screenshots/eda-preview-dark.png" />
 </div>
 
 ## A clearer view of your Git work
