@@ -220,48 +220,48 @@ jobs:
           retention-days: 1
 
   desktop:
-    name: Desktop UI tests / ${{ matrix.name }}
+    name: Desktop UI tests / ${{ matrix.suite }}
     needs: desktop-build
     runs-on: windows-latest
     timeout-minutes: 30
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - name: Onboarding, tutorial and profile warnings
-            suites: onboarding tutorial identity-warning
-          - name: Trust, signatures and GitLab TLS
-            suites: repository-trust signing-keys gitlab-tls
-          - name: Desktop diagnostics and navigation
-            suites: debug navigation
-          - name: Commands and update notifications
-            suites: commands updates
-          - name: HTTPS and SSH remotes
-            suites: remotes ssh-remotes
-          - name: Workspace and diffs
-            suites: workspace
-          - name: Worktrees, terminal and local Git tools
-            suites: git-tools
-          - name: Profiles and tab persistence
-            suites: profiles
-          - name: Staging and local workflows
-            suites: local
-          - name: History rendering and bundled Git
-            suites: large-repo bundled-git
-          - name: Merge, stashes and history recovery
-            suites: foundations
+        suite:
+          - onboarding
+          - tutorial
+          - identity-warning
+          - repository-trust
+          - signing-keys
+          - gitlab-tls
+          - debug
+          - navigation
+          - commands
+          - updates
+          - remotes
+          - ssh-remotes
+          - workspace
+          - git-tools
+          - profiles
+          - local
+          - large-repo
+          - bundled-git
+          - foundations
     steps:
       - uses: actions/checkout@v7
       - uses: ./.github/actions/setup
       - uses: actions/download-artifact@v8
         with:
           name: desktop-windows
-      - run: pnpm test:desktop ${{ matrix.suites }}
+      - run: pnpm test:desktop ${{ matrix.suite }}
+        timeout-minutes: ${{ matrix.suite == 'foundations' && 25 || 10 }}
+        env:
+          DEBUG: ${{ matrix.suite == 'repository-trust' && 'pw:api' || '' }}
       - name: Save desktop failure diagnostics
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: desktop-${{ matrix.name }}-failure
+          name: desktop-${{ matrix.suite }}-failure
           path: screenshots/
           if-no-files-found: ignore
           retention-days: 7
