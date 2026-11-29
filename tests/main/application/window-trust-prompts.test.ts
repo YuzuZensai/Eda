@@ -50,6 +50,7 @@ describe.each([
       expect(contents.send).toHaveBeenLastCalledWith(event, null);
       expect(prompts.respond(42, request.id, true)).toBe(false);
       expect(prompts.current(42)).toBeNull();
+      expect(window.listenerCount("close")).toBe(0);
       expect(window.listenerCount("closed")).toBe(0);
       expect(contents.listenerCount("render-process-gone")).toBe(0);
     },
@@ -74,6 +75,15 @@ describe.each([
       expect(prompts.current(42)).toBeNull();
     },
   );
+
+  it("declines a pending prompt before the session flush can finish closing the window", async () => {
+    const pending = prompts.confirm(prompt);
+    const request = prompts.current(42)!;
+    window.emit("close");
+    expect(prompts.current(42)).toBeNull();
+    expect(await pending).toBe(false);
+    expect(prompts.respond(42, request.id, true)).toBe(false);
+  });
 
   it("cancels if the parent window closes", async () => {
     const pending = prompts.confirm(prompt, new AbortController().signal);

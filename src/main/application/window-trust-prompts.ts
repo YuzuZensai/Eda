@@ -39,6 +39,7 @@ export class WindowTrustPrompts<Prompt extends object> {
         if (this.pending?.request.id !== request.id) return;
         this.pending = null;
         signal?.removeEventListener("abort", cancel);
+        window.off("close", cancel);
         window.off("closed", cancel);
         contents.off("render-process-gone", cancel);
         contents.off("did-start-loading", cancel);
@@ -52,6 +53,8 @@ export class WindowTrustPrompts<Prompt extends object> {
       };
       this.pending = { request, windowId: contents.id, finish };
       signal?.addEventListener("abort", cancel, { once: true });
+      // The session flush can wait on the operation that opened this prompt.
+      window.once("close", cancel);
       window.once("closed", cancel);
       contents.once("render-process-gone", cancel);
       contents.once("did-start-loading", cancel);
