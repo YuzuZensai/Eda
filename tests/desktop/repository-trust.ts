@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { access, chmod, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
+import { access, chmod, mkdir, mkdtemp, realpath, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -10,7 +10,7 @@ import { electron } from "../helpers/fixture-electron.ts";
 import { fixtureEnvironment } from "../helpers/fixture-environment.ts";
 import { finishOnboarding } from "./helpers/onboarding.ts";
 
-const root = await mkdtemp(join(tmpdir(), "eda-repository-trust-"));
+const root = await realpath(await mkdtemp(join(tmpdir(), "eda-repository-trust-")));
 const source = join(root, "source");
 const destination = join(root, "cloned repo");
 const env = fixtureEnvironment(root);
