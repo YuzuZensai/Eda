@@ -63,7 +63,7 @@
     "react-i18next": "^18.0.3",
     "ssh2": "^1.17.0",
     "tailwindcss": "^4.3.5",
-    "tar": "^7.5.23",
+    "tar": "^8.0.2",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "vite": "^8.3.8",
     "vite-plugin-electron": "^1.2.0",
