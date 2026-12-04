@@ -18,19 +18,23 @@ export class KeychainSecretStore implements SecretStore {
     readonly unavailableReason?: string | undefined,
   ) {}
 
-  static async create(vaultPath: string): Promise<KeychainSecretStore | UnavailableSecretStore> {
+  static async create(vaultPath: string): Promise<KeychainSecretStore> {
     const store = new KeychainSecretStore(vaultPath, true);
 
     try {
       if (process.platform === "linux" && safeStorage.getSelectedStorageBackend() === "basic_text")
-        return new UnavailableSecretStore(
+        return new KeychainSecretStore(
+          vaultPath,
+          false,
           t("main.secrets.keychainSecretStore.linuxSafeStorageIsUsingBasicTextInstead"),
         );
 
       const available = await safeStorage.isAsyncEncryptionAvailable();
 
       if (!available)
-        return new UnavailableSecretStore(
+        return new KeychainSecretStore(
+          vaultPath,
+          false,
           t("main.secrets.keychainSecretStore.noOsKeychainIsAvailableSoEdaCannot"),
         );
 
@@ -39,7 +43,9 @@ export class KeychainSecretStore implements SecretStore {
       if ((await store.decrypt(probe)) !== "probe")
         throw new AppError(ERROR_CODE.ENCRYPTION_VERIFICATION_FAILED);
     } catch (error) {
-      return new UnavailableSecretStore(
+      return new KeychainSecretStore(
+        vaultPath,
+        false,
         t("main.secrets.keychainSecretStore.theSystemKeychainDidNotRespond", {
           value1: errorMessage(error),
         }),
@@ -51,7 +57,17 @@ export class KeychainSecretStore implements SecretStore {
     return store;
   }
 
+  private requireKeychain(): void {
+    if (!this.available)
+      throw new GitError({
+        kind: "keychain-unavailable",
+        operation: t("operations.readCredentialVault"),
+        message: errorText("main.secrets.keychainSecretStore.storageUnavailable"),
+      });
+  }
+
   async get(key: string): Promise<string | undefined> {
+    this.requireKeychain();
     await this.queue;
 
     const vault = await this.read();
@@ -62,11 +78,16 @@ export class KeychainSecretStore implements SecretStore {
     try {
       return await this.decrypt(Buffer.from(encoded, "base64"));
     } catch {
-      return undefined;
+      throw new GitError({
+        kind: "keychain-unavailable",
+        operation: t("operations.readCredentialVault"),
+        message: errorText("main.secrets.keychainSecretStore.couldNotDecryptCredential"),
+      });
     }
   }
 
   async set(key: string, value: string): Promise<void> {
+    this.requireKeychain();
     return this.mutate(async () => {
       const vault = await this.read();
       vault[key] = (await this.encrypt(value)).toString("base64");
@@ -167,24 +188,6 @@ export class KeychainSecretStore implements SecretStore {
       await rm(temporary, { force: true });
     }
   }
-}
-
-export class UnavailableSecretStore implements SecretStore {
-  readonly available = false;
-
-  constructor(readonly unavailableReason: string) {}
-
-  async get(): Promise<string | undefined> {
-    return undefined;
-  }
-
-  async set(): Promise<void> {}
-
-  async delete(): Promise<void> {}
-
-  async deleteForIdentity(): Promise<void> {}
-
-  async clear(): Promise<void> {}
 }
 
 export function vaultPathFor(userDataPath: string): string {

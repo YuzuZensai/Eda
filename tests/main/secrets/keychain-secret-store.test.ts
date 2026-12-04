@@ -60,7 +60,8 @@ it.each(["darwin", "linux", "win32"])(
 
       vi.mocked(safeStorage.decryptStringAsync).mockRejectedValueOnce(new Error("Locked"));
 
-      expect(await vault.get(key)).toBeUndefined();
+      await expect(vault.get(key)).rejects.toMatchObject({ kind: "keychain-unavailable" });
+      expect(await vault.get(key)).toBe("updated secret");
       expect(await readFile(path, "utf8")).toBe(saved);
     } finally {
       await rm(root, { recursive: true, force: true });
@@ -164,6 +165,31 @@ it("refuses to overwrite an unreadable vault during profile deletion or credenti
     });
     await expect(vault.set("identity:home:ssh-passphrase", "secret")).rejects.toThrow(/preserved/);
     expect(await readFile(path, "utf8")).toBe("{damaged");
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
+
+it("can forget saved credentials while the keychain is locked and rejects new saves", async () => {
+  const root = await mkdtemp(join(tmpdir(), "eda-vault-forget-"));
+  try {
+    const path = join(root, "vault");
+    const vault = await KeychainSecretStore.create(path);
+    const work = secretKeys.sshPassphrase("work");
+    const home = secretKeys.sshPassphrase("home");
+    const keep = secretKeys.signingPassphrase("home");
+    for (const key of [work, home, keep]) await vault.set(key, "fixture");
+    vi.mocked(safeStorage.isAsyncEncryptionAvailable).mockResolvedValueOnce(false);
+    const locked = await KeychainSecretStore.create(path);
+    await expect(locked.set(work, "replacement")).rejects.toMatchObject({
+      kind: "keychain-unavailable",
+    });
+    await locked.deleteForIdentity("work");
+    await locked.delete(home);
+    const unlocked = await KeychainSecretStore.create(path);
+    expect(await unlocked.get(work)).toBeUndefined();
+    expect(await unlocked.get(home)).toBeUndefined();
+    expect(await unlocked.get(keep)).toBe("fixture");
   } finally {
     await rm(root, { recursive: true, force: true });
   }
