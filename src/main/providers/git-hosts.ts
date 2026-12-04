@@ -77,7 +77,17 @@ export class GitHosts {
     return (await this.read(profile)).map(({ kind, username, base }) => ({ kind, username, base }));
   }
 
+  private requireStorage() {
+    if (!this.secrets.available)
+      throw new GitError({
+        kind: "keychain-unavailable",
+        operation: t("hosts.title"),
+        message: errorText("main.secrets.keychainSecretStore.storageUnavailable"),
+      });
+  }
+
   async connect(profile: string, host: GitHost, token: string) {
+    this.requireStorage();
     if (!isGitHost(host) || !token || /[\x00-\x1f]/.test(token)) throw invalid();
     await this.page({ ...host, token }, 0);
     const list = (await this.read(profile)).filter((s) => s.base !== host.base);
@@ -92,6 +102,7 @@ export class GitHosts {
   }
 
   async disconnect(profile: string, base: string) {
+    this.requireStorage();
     const keep = (await this.read(profile)).filter((s) => s.base !== base);
     if (keep.length) await this.secrets.set(secretKey(profile), JSON.stringify(keep));
     else await this.secrets.delete(secretKey(profile));
@@ -113,7 +124,15 @@ export class GitHosts {
   async repositories(profile: string, base: string, page: number | string) {
     const host = (await this.read(profile)).find((s) => s.base === base);
     if (!host) throw invalid();
-    return this.page(host, page);
+    const result = await this.page(host, page);
+    const current = (await this.read(profile)).find((s) => s.base === base);
+    if (
+      current?.token !== host.token ||
+      current.username !== host.username ||
+      current.kind !== host.kind
+    )
+      throw invalid("hosts.access");
+    return result;
   }
 
   private async page(host: Saved, page: number | string): Promise<GitHostPage> {
@@ -132,6 +151,8 @@ export class GitHosts {
     const response = await this.request(endpoint, {
       headers: { Accept: "application/json", Authorization: auth },
       redirect: "error",
+      credentials: "omit",
+      cache: "no-store",
       signal: AbortSignal.timeout(20000),
     }).catch(() => {
       throw invalid("hosts.offline");

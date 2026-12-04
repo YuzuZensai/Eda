@@ -98,3 +98,40 @@ it.each([
     expect(await hosts.forFetch("work", entries[0]!.url)).toBeUndefined();
   },
 );
+
+it("rejects account changes while credential storage is unavailable", async () => {
+  const request = vi.fn(async () => new Response("[]"));
+  const hosts = new GitHosts(new MemorySecrets(false), request);
+  const host = {
+    kind: "github-enterprise",
+    base: "https://git.example",
+    username: "work",
+  } as const;
+  await expect(hosts.connect("work", host, "fixture-token")).rejects.toMatchObject({
+    kind: "keychain-unavailable",
+  });
+  await expect(hosts.disconnect("work", host.base)).rejects.toMatchObject({
+    kind: "keychain-unavailable",
+  });
+  expect(request).not.toHaveBeenCalled();
+});
+
+it("discards a private repository listing if the host disconnects while it is loading", async () => {
+  const request = vi.fn(async () => new Response("[]"));
+  const hosts = new GitHosts(new MemorySecrets(), request);
+  const host = {
+    kind: "github-enterprise",
+    base: "https://git.example",
+    username: "work",
+  } as const;
+  await hosts.connect("work", host, "fixture-token");
+  request.mockImplementationOnce(async () => {
+    await hosts.disconnect("work", host.base);
+    return new Response(
+      JSON.stringify([{ full_name: "work/private", clone_url: host.base + "/work/private.git" }]),
+    );
+  });
+  await expect(hosts.repositories("work", host.base, 0)).rejects.toMatchObject({
+    kind: "auth-failed",
+  });
+});
