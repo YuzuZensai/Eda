@@ -57,6 +57,7 @@ export class GitLabAuth {
       secrets,
       now,
       (account, refreshToken) => this.refresh(account, refreshToken),
+      (account, tokens) => this.verifyRefreshed(account, tokens),
     );
     this.profiles = new ProviderProfileCache(now);
   }
@@ -281,12 +282,13 @@ export class GitLabAuth {
       throw this.oauthError(response["error"]);
     }
 
-    const refreshed = this.tokens(response);
+    return this.tokens(response);
+  }
+
+  private async verifyRefreshed(account: SavedProviderAccount, refreshed: Tokens): Promise<void> {
     const user = await this.request(USER_URL, undefined, undefined, refreshed.accessToken);
     if (String(user["id"]) !== account.accountId) return this.credentialsStore.expired(account);
-    await this.credentialsStore.saveRefreshed(account, refreshed);
     this.profiles.set(account.credentialRef, gitLabProfileDetails(account.accountId, user));
-    return refreshed;
   }
 
   private tokens(response: Record<string, unknown>): Tokens {

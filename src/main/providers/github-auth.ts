@@ -61,6 +61,7 @@ export class GitHubAuth {
       secrets,
       now,
       (account, refreshToken) => this.refresh(account, refreshToken),
+      (account, tokens) => this.verifyRefreshed(account, tokens),
     );
     this.profiles = new GitHubProfileCache((url) => this.request(url), now);
   }
@@ -281,15 +282,22 @@ export class GitHubAuth {
 
     if (response["error"]) {
       if (
-        ["bad_refresh_token", "expired_token", "invalid_grant"].includes(String(response["error"]))
+        [
+          "bad_refresh_token",
+          "expired_token",
+          "invalid_grant",
+          "incorrect_client_credentials",
+        ].includes(String(response["error"]))
       )
         return this.credentialsStore.expired(account);
 
       throw this.oauthError(response["error"]);
     }
 
-    const refreshed = this.tokens(response);
+    return this.tokens(response);
+  }
 
+  private async verifyRefreshed(account: SavedProviderAccount, refreshed: Tokens): Promise<void> {
     const user = await this.request(
       "https://api.github.com/user",
       undefined,
@@ -298,8 +306,6 @@ export class GitHubAuth {
     );
 
     if (String(user["id"]) !== account.accountId) return this.credentialsStore.expired(account);
-    await this.credentialsStore.saveRefreshed(account, refreshed);
-    return refreshed;
   }
 
   private tokens(response: Record<string, unknown>): Tokens {

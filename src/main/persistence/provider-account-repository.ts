@@ -58,6 +58,20 @@ export class ProviderAccountRepository {
     });
   }
 
+  expire(account: SavedProviderAccount): void {
+    this.db
+      .update(this.table)
+      .set({ state: "expired" })
+      .where(
+        and(
+          eq(this.table.profileId, account.profileId),
+          eq(this.table.accountId, account.accountId),
+          eq(this.table.credentialRef, account.credentialRef),
+        ),
+      )
+      .run();
+  }
+
   delete(profileId: string, credentialRef?: string): void {
     this.db
       .delete(this.table)

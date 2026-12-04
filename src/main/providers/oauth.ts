@@ -140,9 +140,12 @@ export function parseTokenResponse(
 export function readOAuthTokens(
   raw: string | undefined,
   expectedClientId: string,
-): OAuthTokens | undefined {
+): { tokens: OAuthTokens; pendingVerification: boolean } | undefined {
   try {
-    const value: unknown = raw ? JSON.parse(raw) : null;
+    const stored: unknown = raw ? JSON.parse(raw) : null;
+    if (!isRecord(stored)) return undefined;
+    const pendingVerification = "pendingVerification" in stored;
+    const value = pendingVerification ? stored["pendingVerification"] : stored;
     if (!isRecord(value)) return undefined;
 
     const accessToken = tokenText(value["accessToken"]);
@@ -161,11 +164,14 @@ export function readOAuthTokens(
         (typeof refreshExpiresAt === "number" && Number.isSafeInteger(refreshExpiresAt)))
     )
       return {
-        accessToken,
-        clientId,
-        ...(expiresAt !== undefined ? { expiresAt } : {}),
-        ...(refreshToken !== undefined ? { refreshToken } : {}),
-        ...(refreshExpiresAt !== undefined ? { refreshExpiresAt } : {}),
+        pendingVerification,
+        tokens: {
+          accessToken,
+          clientId,
+          ...(expiresAt !== undefined ? { expiresAt } : {}),
+          ...(refreshToken !== undefined ? { refreshToken } : {}),
+          ...(refreshExpiresAt !== undefined ? { refreshExpiresAt } : {}),
+        },
       };
   } catch {
     return undefined;

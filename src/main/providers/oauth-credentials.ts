@@ -54,6 +54,10 @@ export class OAuthCredentials {
       account: SavedProviderAccount,
       refreshToken: string,
     ) => Promise<OAuthTokens>,
+    private readonly verifyRefreshed: (
+      account: SavedProviderAccount,
+      tokens: OAuthTokens,
+    ) => Promise<void>,
   ) {}
 
   private owns(account: SavedProviderAccount): boolean {
@@ -183,12 +187,14 @@ export class OAuthCredentials {
   }
 
   expired(account: SavedProviderAccount): never {
-    if (this.accounts.find(account.profileId)?.credentialRef === account.credentialRef)
-      this.accounts.save({ ...account, state: "expired" });
+    this.accounts.expire(account);
     throw this.failure("expired");
   }
 
-  saveRefreshed(account: SavedProviderAccount, tokens: OAuthTokens): Promise<void> {
+  private saveRefreshed(
+    account: SavedProviderAccount,
+    tokens: OAuthTokens | { pendingVerification: OAuthTokens },
+  ): Promise<void> {
     return this.writes.run(account.profileId, async () => {
       const saved = this.accounts.find(account.profileId, account.accountId);
       if (saved?.credentialRef !== account.credentialRef) throw this.failure("changed");
@@ -198,18 +204,28 @@ export class OAuthCredentials {
 
   private async readOrRefresh(account: SavedProviderAccount): Promise<OAuthTokens> {
     const raw = await this.secrets.get(account.credentialRef);
-    const tokens = readOAuthTokens(raw, INTEGRATIONS[this.provider].clientId);
-    if (!tokens || (this.provider === "github" && !tokens.accessToken.startsWith("gho_")))
+    const stored = readOAuthTokens(raw, INTEGRATIONS[this.provider].clientId);
+    if (!stored || (this.provider === "github" && !stored.tokens.accessToken.startsWith("gho_")))
       return this.expired(account);
     if (!this.isCurrent(account)) throw this.failure("changed");
-    if (tokens.expiresAt === undefined || tokens.expiresAt > this.now() + 60_000) return tokens;
 
-    if (
-      !tokens.refreshToken ||
-      (tokens.refreshExpiresAt !== undefined && tokens.refreshExpiresAt <= this.now())
-    )
-      return this.expired(account);
-    return this.refresh(account, tokens.refreshToken);
+    let { tokens } = stored;
+    if (tokens.expiresAt !== undefined && tokens.expiresAt <= this.now() + 60_000) {
+      if (
+        !tokens.refreshToken ||
+        (tokens.refreshExpiresAt !== undefined && tokens.refreshExpiresAt <= this.now())
+      )
+        return this.expired(account);
+      tokens = await this.refresh(account, tokens.refreshToken);
+      // Rotation consumes the old token. Persist its replacement before the account lookup.
+      await this.saveRefreshed(account, { pendingVerification: tokens });
+    } else if (!stored.pendingVerification) {
+      return tokens;
+    }
+
+    await this.verifyRefreshed(account, tokens);
+    await this.saveRefreshed(account, tokens);
+    return tokens;
   }
 
   private async save(candidate: AuthorizedAccount): Promise<void> {

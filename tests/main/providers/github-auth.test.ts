@@ -139,6 +139,54 @@ describe("GitHub device OAuth", () => {
     expect(ctx.service.status(ctx.profile.id).account?.state).toBe("connected");
   });
 
+  it.each([7, 8])("resumes the interrupted account check after restart for user %i", async (id) => {
+    const ctx = setup();
+    await ctx.connect();
+    ctx.advance(3_600_000);
+    const rotated = { ...token, access_token: "gho_rotated", refresh_token: "ghr_new" };
+    ctx.fetch.mockResolvedValueOnce(json(rotated)).mockRejectedValueOnce(new Error("offline"));
+
+    const url = "https://github.com/org/repo";
+    await expect(ctx.service.forFetch(ctx.profile.id, url)).rejects.toMatchObject({
+      kind: "network-failed",
+    });
+    const restarted = new GitHubAuth(
+      ctx.accounts,
+      ctx.secrets,
+      ctx.fetch,
+      () => Date.now() + 3_601_000,
+    );
+    ctx.fetch.mockClear().mockResolvedValueOnce(json({ id }));
+    const resumed = restarted.forFetch(ctx.profile.id, url);
+    if (id === 7) {
+      await expect(resumed).resolves.toMatchObject({ password: rotated.access_token });
+      await expect(restarted.forFetch(ctx.profile.id, url)).resolves.toMatchObject({
+        password: rotated.access_token,
+      });
+    } else {
+      await expect(resumed).rejects.toMatchObject({ kind: "github-auth-required" });
+      expect(restarted.status(ctx.profile.id).account?.state).toBe("expired");
+    }
+    expect(ctx.fetch).toHaveBeenCalledExactlyOnceWith(
+      "https://api.github.com/user",
+      expect.objectContaining({
+        headers: expect.objectContaining({ Authorization: "Bearer gho_rotated" }),
+      }),
+    );
+  });
+
+  it("stops exchanging a refresh token rejected with incorrect_client_credentials", async () => {
+    const ctx = setup();
+    await ctx.connect();
+    ctx.advance(3_600_000);
+    ctx.fetch.mockClear().mockResolvedValueOnce(json({ error: "incorrect_client_credentials" }));
+    const fetchRemote = () => ctx.service.forFetch(ctx.profile.id, "https://github.com/org/repo");
+    await expect(fetchRemote()).rejects.toMatchObject({ kind: "github-auth-required" });
+    expect(ctx.service.status(ctx.profile.id).account?.state).toBe("expired");
+    await expect(fetchRemote()).rejects.toMatchObject({ kind: "github-auth-required" });
+    expect(ctx.fetch).toHaveBeenCalledOnce();
+  });
+
   it("loads basic public details for the durable saved account without reauthentication or leaking credentials", async () => {
     const ctx = setup();
     await ctx.connect();
@@ -664,6 +712,30 @@ it("discards late public profile details after disconnect", async () => {
   await ctx.service.disconnect(ctx.profile.id);
   response.resolve(json({ id: 7, login: "work-user" }));
   await expect(details).resolves.toBeNull();
+});
+
+it("expires the account whose refresh was rejected even after switching accounts", async () => {
+  const ctx = setup();
+  await ctx.connect();
+  ctx.fetch
+    .mockResolvedValueOnce(json(device))
+    .mockResolvedValueOnce(json(token))
+    .mockResolvedValueOnce(json({ id: 8, login: "second-user" }));
+  const signIn = await ctx.service.begin(ctx.profile.id);
+  ctx.advance(5000);
+  await ctx.service.poll(ctx.profile.id, signIn.id);
+  ctx.advance(3_600_000);
+  ctx.fetch.mockImplementationOnce(async () => {
+    ctx.service.selectAccount(ctx.profile.id, "7");
+    return json({ error: "bad_refresh_token" });
+  });
+  await expect(
+    ctx.service.forFetch(ctx.profile.id, "https://github.com/org/repo"),
+  ).rejects.toMatchObject({ kind: "github-auth-required" });
+  expect(ctx.service.status(ctx.profile.id)).toMatchObject({
+    account: { id: "7", state: "connected" },
+    alternatives: [{ id: "8", state: "expired" }],
+  });
 });
 
 it("keeps a rotated token with its saved account when selection changes during refresh", async () => {

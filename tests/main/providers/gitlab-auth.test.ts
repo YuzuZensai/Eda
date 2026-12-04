@@ -205,6 +205,29 @@ it("renews once for concurrent Git requests and uses the rotated refresh token a
   expect(ctx.values.size).toBe(0);
 });
 
+it("resumes checking a rotated GitLab token after a network failure and restart", async () => {
+  const ctx = setup();
+  await ctx.connect();
+  ctx.advance(token.expires_in * 1000);
+  const remote = "https://gitlab.com/org/repo";
+  ctx.fetch
+    .mockResolvedValueOnce(json({ ...token, access_token: "rotated", refresh_token: "next" }))
+    .mockRejectedValueOnce(new Error("offline"));
+  await expect(ctx.service.forFetch(ctx.profile.id, remote)).rejects.toMatchObject({
+    kind: "network-failed",
+  });
+  const restarted = new GitLabAuth(ctx.accounts, ctx.secrets, ctx.fetch, ctx.now);
+  services.push(restarted);
+  ctx.fetch.mockClear().mockResolvedValueOnce(json({ id: 7 }));
+  await expect(restarted.forFetch(ctx.profile.id, remote)).resolves.toMatchObject({
+    password: "rotated",
+  });
+  expect(ctx.fetch).toHaveBeenCalledExactlyOnceWith(
+    "https://gitlab.com/api/v4/user",
+    expect.anything(),
+  );
+});
+
 it("does not reuse rotated refresh tokens from a delayed concurrent vault read", async () => {
   const ctx = setup();
   await ctx.connect();
