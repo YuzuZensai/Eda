@@ -279,7 +279,8 @@ test("finds indirect display copy and prevents translations from entering protoc
         issues.some((issue) => issue.includes(reason)),
         `${reason}: ${issues.join("\n")}`,
       );
-    assert.ok(issues.some((issue) => issue.includes("src/labels.ts")));
+
+    assert.ok(issues.some((issue) => issue.includes(join("src", "labels.ts"))));
     assert.ok(
       issues.some((issue) => issue.includes("compare stable state")),
       issues.join("\n"),

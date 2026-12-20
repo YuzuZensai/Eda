@@ -7,7 +7,8 @@ import ts from "typescript";
 test("desktop exceptions use the shared error contract and deferred localization", () => {
   const files = readdirSync("src", { recursive: true, withFileTypes: true })
     .filter((entry) => entry.isFile() && /\.tsx?$/.test(entry.name))
-    .map((entry) => join(entry.parentPath, entry.name));
+    .map((entry) => join(entry.parentPath, entry.name).replaceAll("\\", "/"));
+
   const config = ts.readConfigFile("tsconfig.json", ts.sys.readFile);
   const parsed = ts.parseJsonConfigFileContent(config.config, ts.sys, process.cwd());
   const program = ts.createProgram(files, parsed.options);

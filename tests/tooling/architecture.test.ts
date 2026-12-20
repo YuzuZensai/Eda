@@ -118,7 +118,8 @@ test("renderer animation definitions stay in the shared motion stylesheet", asyn
   const { readFile } = await import("node:fs/promises");
   const files = await readdir("src/renderer", { recursive: true });
   for (const file of files.filter((file) => /\.(css|tsx?)$/.test(file))) {
-    if (file === "styles/motion.css") continue;
+    if (file.replaceAll("\\", "/") === "styles/motion.css") continue;
+
     const source = await readFile(`src/renderer/${file}`, "utf8");
     assert.doesNotMatch(
       source,
