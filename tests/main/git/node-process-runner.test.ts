@@ -2,6 +2,18 @@ import { describe, expect, it } from "vitest";
 import { NodeProcessRunner } from "@main/git/execution/node-process-runner";
 
 describe("NodeProcessRunner output bounds", () => {
+  it("stops a silent process without reporting user cancellation", async () => {
+    const result = await new NodeProcessRunner().run({
+      executable: process.execPath,
+      args: ["-e", "setTimeout(() => {}, 2500)"],
+      env: {},
+      idleTimeoutMs: 250,
+    });
+
+    expect(result).toMatchObject({ timedOut: true, cancelled: false });
+    expect(result.exitCode).not.toBe(0);
+  });
+
   it("returns cancellation without resolving or starting an already cancelled command", async () => {
     const result = await new NodeProcessRunner().run({
       executable: "eda-nonexistent-cancelled-command",

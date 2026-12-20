@@ -122,7 +122,7 @@ export class RepositoryTrust {
     return this.store.matches(record.root, record.fingerprint);
   }
 
-  async checked(root: string, signal?: AbortSignal, revision?: string) {
+  async checked(root: string, signal?: AbortSignal, revision?: string | null) {
     const record = await metadata(root, false, this.volumes);
     const trusted = this.store.matches(record.root, record.fingerprint);
     if (!trusted && !this.store.matches(record.root, `untrusted:${record.fingerprint}`))

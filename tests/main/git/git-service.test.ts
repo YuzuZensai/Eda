@@ -10,6 +10,7 @@ import { readRevisionPath, readBlame } from "@main/git/operations/revision-path"
 import { readRevisionComparison } from "@main/git/operations/revision-comparison";
 import { transportOptions } from "@main/git/operations/remotes";
 import { ProcessSpawnError } from "@main/git/execution/process-runner";
+import { NodeProcessRunner } from "@main/git/execution/node-process-runner";
 import type { GitEngine } from "@main/git/execution/git-engine";
 import { assertHermetic, createTempRepo, type TempRepo } from "../../helpers/temp-repo";
 import { access, appendFile, writeFile, unlink, rename } from "node:fs/promises";
@@ -40,6 +41,32 @@ describe("GitService against real Git", () => {
     expect(root.endsWith("repo")).toBe(true);
 
     expect(await repo.git.isRepository(repo.path)).toBe(true);
+  });
+
+  it("stages and unstages a literal selection longer than the Windows command line limit", async () => {
+    repo = await createTempRepo();
+
+    const paths = Array.from({ length: 256 }, (_, i) => `--file [${i}] ${"x".repeat(118)}.txt`);
+
+    for (const path of paths) await repo.writeFile(path, "selected\n");
+    await repo.writeFile("other.txt", "unselected\n");
+
+    await repo.git.stage(repo.path, paths);
+
+    expect((await repo.run(["ls-files", "-z"])).split("\0").filter(Boolean).sort()).toEqual(
+      paths.toSorted(),
+    );
+
+    await repo.git.unstage(repo.path, paths);
+
+    expect(await repo.run(["ls-files"])).toBe("");
+
+    await repo.run(["commit", "--allow-empty", "-m", "base"]);
+
+    await repo.git.stage(repo.path, paths);
+    await repo.git.unstage(repo.path, paths);
+
+    expect(await repo.run(["ls-files"])).toBe("");
   });
 
   it("stages, commits and inspects history in a sparse SHA-256 checkout with a promisor configured", async () => {
@@ -793,6 +820,56 @@ describe("GitService command construction", () => {
     expect(sshCommand).toContain("StrictHostKeyChecking=ask");
     expect(sshCommand).toContain("PasswordAuthentication=no");
     expect(runner.lastCall?.env["EDA_SSH_HOST_TRUST"]).toBe("1");
+  });
+
+  it("streams overwritten transfer progress without losing diagnostics or exceeding the capture limit", async () => {
+    const runner = new NodeProcessRunner();
+
+    const transfer = (stderr: string) =>
+      new GitService(
+        {
+          run: (request) =>
+            runner.run({
+              ...request,
+              executable: process.execPath,
+              args: ["-e", "process.stderr.write(" + JSON.stringify(stderr) + ")"],
+            }),
+        },
+        FAKE_ENGINE,
+      );
+
+    const lines: string[] = [];
+    const options = {
+      operation: "fetch",
+      maxStderrBytes: 64,
+      onProgress: (line: string) => lines.push(line),
+    };
+
+    const updates = "receiving 50%\r".repeat(100);
+    const result = await transfer("warning\r\n" + updates + "done\r\nnotice\n").exec(
+      ["fetch", "--progress"],
+      options,
+    );
+
+    expect(result.stderr).toBe("warning\r\ndone\r\nnotice\n");
+    expect(lines.filter((line) => line === "receiving 50%")).toHaveLength(100);
+
+    for (const excessive of ["x".repeat(65), "diagnostic\r\n".repeat(10)]) {
+      await expect(
+        transfer(excessive).exec(["fetch", "--progress"], options),
+      ).rejects.toMatchObject({ kind: "output-too-large" });
+    }
+  });
+
+  it("distinguishes a repository probe timeout from user cancellation", async () => {
+    const runner = new FakeProcessRunner().otherwise({});
+
+    await expect(
+      service(runner).exec(["rev-parse", "--is-inside-work-tree"], {
+        operation: "check repository",
+        signal: AbortSignal.abort(new DOMException("expired", "TimeoutError")),
+      }),
+    ).rejects.toMatchObject({ kind: "timed-out", operation: "check repository" });
   });
 
   it("surfaces cancellation as a typed error, not a failed command", async () => {

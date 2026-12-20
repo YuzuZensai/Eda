@@ -9,8 +9,10 @@ export interface ProcessRequest {
   env: Readonly<Record<string, string>>;
   stdin?: string | Uint8Array;
   signal?: AbortSignal;
+  idleTimeoutMs?: number;
   onStdoutLine?: (line: string) => void;
   onStderrLine?: (line: string) => void;
+  collapseStderrProgress?: boolean;
   maxStdoutBytes?: number;
   maxStderrBytes?: number;
 }
@@ -20,6 +22,7 @@ export interface ProcessResult {
   stdout: Buffer;
   stderr: Buffer;
   cancelled: boolean;
+  timedOut?: boolean;
   outputLimitExceeded?: "stdout" | "stderr";
 }
 
@@ -46,7 +49,38 @@ export async function runGitProcess(
   repositoryPath: string | undefined,
 ): Promise<ProcessResult> {
   try {
-    return await runner.run(request);
+    const result = await runner.run(request);
+
+    if (result.outputLimitExceeded) return result;
+
+    const reason: unknown = request.signal?.reason;
+
+    if (
+      result.timedOut ||
+      (result.cancelled && reason instanceof DOMException && reason.name === "TimeoutError")
+    ) {
+      throw new GitError({
+        kind: "timed-out",
+        operation,
+        message: errorText("main.git.gitService.timedOut", { operation }),
+        suggestedAction: errorText(
+          "main.operations.operationManager.reviewTheRepositoryStateAndTryAgain",
+        ),
+        ...(repositoryPath !== undefined && { repositoryPath }),
+      });
+    }
+
+    if (result.cancelled) {
+      throw new GitError({
+        kind: "cancelled",
+        operation,
+        message: errorText("main.git.gitService.theOperationWasCancelled", { operation }),
+        ...(repositoryPath !== undefined && { repositoryPath }),
+        exitCode: result.exitCode,
+      });
+    }
+
+    return result;
   } catch (error) {
     if (!(error instanceof ProcessSpawnError)) throw error;
 

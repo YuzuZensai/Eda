@@ -1,4 +1,5 @@
 import { errorFixture } from "../../helpers/error";
+import { deferred } from "../../helpers/deferred";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { GitError } from "@shared/errors";
 import { openInMemoryDatabase } from "@main/persistence/database";
@@ -41,6 +42,62 @@ function retainedLogDecodes(action: () => void): number {
 }
 
 describe("operation journal", () => {
+  it("does not leave the app busy when journaling a queued operation fails", async () => {
+    vi.spyOn(store, "save").mockImplementationOnce(() => {
+      throw new Error("Database is full");
+    });
+    const work = vi.fn(async () => undefined);
+
+    await expect(manager.run(owner, "Commit", work)).rejects.toThrow("Database is full");
+    expect(work).not.toHaveBeenCalled();
+    expect(manager.busy).toBe(false);
+  });
+
+  it("stops sibling commands and ignores late progress after an operation fails", async () => {
+    const gate = deferred<void>();
+    let late: Promise<void> | undefined;
+
+    await expect(
+      manager.run(owner, "Fetch", async () => {
+        late = gate.promise.then(() => {
+          manager.progress("stale output");
+          expect(manager.signal?.aborted).toBe(true);
+          expect(() => manager.started("late command")).toThrow("Failed");
+        });
+
+        throw new Error("Failed");
+      }),
+    ).rejects.toThrow();
+
+    vi.useFakeTimers();
+
+    try {
+      gate.resolve();
+      await late;
+      vi.runAllTimers();
+
+      expect(manager.list(owner.profileId)[0]).toMatchObject({ state: "failed", output: "" });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("preserves a successful write when final journal maintenance fails", async () => {
+    const report = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    vi.spyOn(store, "prune").mockImplementationOnce(() => {
+      throw new Error("Database is full");
+    });
+
+    try {
+      await expect(manager.run(owner, "Commit", async () => "new tip")).resolves.toBe("new tip");
+
+      expect(manager.busy).toBe(false);
+      expect(report).toHaveBeenCalled();
+    } finally {
+      report.mockRestore();
+    }
+  });
+
   it("persists a stable operation key independently of translated display text", async () => {
     await manager.run(
       owner,
@@ -84,6 +141,8 @@ describe("operation journal", () => {
       manager.progress("-----BEGIN OPENSSH PRIVATE KEY-----");
       manager.progress("sensitive-key-body");
       manager.progress("-----END OPENSSH PRIVATE KEY-----");
+      manager.progress("Authorization: Bearer");
+      manager.progress("split-secret");
     });
 
     const [record] = manager.list(owner.profileId);
@@ -132,6 +191,8 @@ describe("operation journal", () => {
         owner,
         "Stage",
         async () => {
+          manager.progress("password=hidden");
+
           throw new GitError(
             errorFixture({
               kind: "lock-contention",
@@ -151,7 +212,8 @@ describe("operation journal", () => {
     const [record] = manager.list(owner.profileId);
 
     expect(record).toMatchObject({ state: "failed", retryable: true, exitCode: 128 });
-    expect(record?.output).not.toContain("hidden");
+    expect(record?.output.trim()).toBe("password=[redacted]");
+
     await expect(manager.retry("other", record!.id)).rejects.toThrow();
 
     await manager.retry(owner.profileId, record!.id);

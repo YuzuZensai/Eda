@@ -52,8 +52,24 @@ export class OperationManager {
   }
 
   private publish(record: OperationRecord) {
-    this.store.save(record);
-    for (const listener of this.listeners) listener(record);
+    // A credential can span multiple progress lines.
+    record.output = redactDiagnostic(record.output).slice(-16_000);
+
+    try {
+      this.store.save(record);
+    } catch (error) {
+      if (record.state === "queued" && record.cancellable) throw error;
+
+      console.error("Could not save Git activity.");
+    }
+
+    for (const listener of this.listeners) {
+      try {
+        listener({ ...record });
+      } catch {
+        console.error("Could not report Git activity.");
+      }
+    }
   }
 
   get signal(): AbortSignal | undefined {
@@ -63,7 +79,7 @@ export class OperationManager {
   progress(line: string): void {
     const context = this.context.getStore();
 
-    if (!context) return;
+    if (!context || !this.running.has(context.record.id)) return;
 
     if (context.hidingPrivateKey) {
       if (/-----END [^-]*PRIVATE KEY-----/.test(line)) context.hidingPrivateKey = false;
@@ -76,7 +92,11 @@ export class OperationManager {
     )
       context.hidingPrivateKey = true;
 
-    context.record.output = redactDiagnostic(`${context.record.output}\n${line}`).slice(-16_000);
+    context.record.output += "\n" + redactDiagnostic(line);
+
+    if (context.record.output.length > 32_000)
+      context.record.output = redactDiagnostic(context.record.output).slice(-16_000);
+
     context.record.updatedAt = new Date().toISOString();
 
     if (!context.progressTimer)
@@ -96,14 +116,7 @@ export class OperationManager {
 
     if (!context) return;
 
-    if (context.controller.signal.aborted)
-      throw new GitError({
-        kind: "cancelled",
-        operation: context.record.kind,
-        message: errorText(
-          "main.operations.operationManager.operationCancelledBeforeTheNextGitCommand",
-        ),
-      });
+    context.controller.signal.throwIfAborted();
 
     context.record.state = "running";
     context.record.message = redactDiagnostic(label);
@@ -137,15 +150,18 @@ export class OperationManager {
     const context: RunningOperation = { record, controller: new AbortController() };
 
     this.running.set(record.id, context);
-    this.publish(record);
 
     try {
+      this.publish(record);
+
       const result = await this.context.run(context, work);
       record.state = "succeeded";
       record.message = t("main.operationManager.completed");
       return result;
     } catch (error) {
       record.state = context.controller.signal.aborted ? "interrupted" : "failed";
+      context.controller.abort(error);
+
       record.message = errorMessage(
         error,
         errorText("main.operations.operationManager.theOperationFailedUnexpectedly"),
@@ -162,8 +178,14 @@ export class OperationManager {
 
       if (error instanceof GitError) {
         if (error.exitCode !== undefined) record.exitCode = error.exitCode;
-        if (error.rawStderr)
-          record.output = redactDiagnostic(`${record.output}\n${error.rawStderr}`).slice(-16_000);
+        error.operationId = record.id;
+
+        if (error.rawStderr) {
+          const stderr = redactDiagnostic(error.rawStderr).replaceAll("\r\n", "\n").trim();
+
+          if (!record.output.trimEnd().endsWith(stderr))
+            record.output = redactDiagnostic(`${record.output}\n${stderr}`).slice(-16_000);
+        }
       }
 
       if (retry && record.state === "failed") {
@@ -180,7 +202,12 @@ export class OperationManager {
       record.durationMs = Date.now() - Date.parse(record.startedAt);
       this.running.delete(record.id);
       this.publish(record);
-      this.store.prune(owner.profileId);
+
+      try {
+        this.store.prune(owner.profileId);
+      } catch {
+        console.error("Could not prune Git activity.");
+      }
     }
   }
 
@@ -196,7 +223,16 @@ export class OperationManager {
         ),
       });
 
-    context.controller.abort();
+    context.controller.abort(
+      new GitError({
+        kind: "cancelled",
+        operation: context.record.kind,
+        message: errorText(
+          "main.operations.operationManager.operationCancelledBeforeTheNextGitCommand",
+        ),
+      }),
+    );
+
     context.record.message = t("main.operations.operationManager.cancellationRequested");
     context.record.cancellable = false;
     this.publish(context.record);

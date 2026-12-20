@@ -170,6 +170,37 @@ it("detects globally configured filters activated by tracked attributes, permits
   }
 });
 
+it("reads status without enumerating the tree for filter checks and still checks writes", async () => {
+  const f = await fixture();
+
+  try {
+    await f.repo.writeFile("file.txt", "base\n");
+    await f.repo.commit("base");
+
+    await f.trust.authorize(f.repo.path);
+
+    await f.repo.run(["config", "--global", "filter.fixture.clean", "echo executed > marker; cat"]);
+    await f.repo.writeFile(".gitattributes", "*.txt filter=fixture\n");
+    await f.repo.writeFile("file.txt", "updated content\n");
+
+    const run = vi.spyOn(f.runner, "run");
+    const status = await f.git.status(f.repo.path);
+
+    expect(status.changes).toContainEqual(expect.objectContaining({ path: "file.txt" }));
+
+    const scans = run.mock.calls.filter(([request]) =>
+      request.args.some((arg) => ["ls-files", "ls-tree", "check-attr"].includes(arg)),
+    );
+
+    expect(scans).toHaveLength(0);
+
+    await expect(f.git.stageAll(f.repo.path)).rejects.toThrow(/disabled filters/);
+    await expect(access(join(f.repo.path, "marker"))).rejects.toThrow();
+  } finally {
+    await f.cleanup();
+  }
+});
+
 it("does not prompt merely because a global filter exists", async () => {
   const f = await fixture();
   try {

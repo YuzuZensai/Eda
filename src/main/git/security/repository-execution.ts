@@ -26,11 +26,18 @@ export class RepositoryExecutionInspector {
     root: string,
     commonDir: string,
     signal?: AbortSignal,
-    revision = "HEAD",
+    revision: string | null = "HEAD",
   ): Promise<RepositoryExecution> {
     const env = buildGitEnvironment({
       overrides: { ...this.engine.environment, ...this.environment },
     });
+
+    const probeSignal = () => {
+      const timeout = AbortSignal.timeout(10_000);
+
+      return signal ? AbortSignal.any([signal, timeout]) : timeout;
+    };
+
     const run = async (args: string[], stdin?: string) => {
       const result = await runGitProcess(
         this.runner,
@@ -38,7 +45,7 @@ export class RepositoryExecutionInspector {
           executable: this.engine.path,
           args: ["--no-pager", "-c", "core.fsmonitor=false", ...args],
           cwd: root,
-          signal: signal ?? AbortSignal.timeout(10_000),
+          signal: probeSignal(),
           env: { ...env, GIT_NO_LAZY_FETCH: "1", GIT_OPTIONAL_LOCKS: "0" },
           ...(stdin !== undefined && { stdin }),
           maxStdoutBytes: 8 * 1024 * 1024,
@@ -47,7 +54,8 @@ export class RepositoryExecutionInspector {
         t("operations.openRepository"),
         root,
       );
-      if (result.cancelled || result.outputLimitExceeded || result.exitCode !== 0)
+
+      if (result.outputLimitExceeded || result.exitCode !== 0)
         throw new GitError({
           kind: "invalid-input",
           operation: t("operations.openRepository"),
@@ -99,6 +107,8 @@ export class RepositoryExecutionInspector {
         restrictions.push("-c", `filter.${name}.${key}=${key === "required" ? "false" : ""}`);
     for (const name of merges) restrictions.push("-c", `merge.${name}.driver=false`);
 
+    if (revision === null) return { reasons: [...reasons], restrictions, blocksWrites: true };
+
     const sources: (string | null)[] = [];
     if (filters.size > 0 || merges.size > 0 || config.some(({ key }) => key === "core.hookspath")) {
       // Check both the incoming commit and the current index/worktree. No checkout or filter runs here.
@@ -108,15 +118,16 @@ export class RepositoryExecutionInspector {
           executable: this.engine.path,
           args: ["rev-parse", "--verify", "--end-of-options", `${revision}^{tree}`],
           cwd: root,
-          signal: signal ?? AbortSignal.timeout(10_000),
-          env,
+          signal: probeSignal(),
+          env: { ...env, GIT_NO_LAZY_FETCH: "1", GIT_OPTIONAL_LOCKS: "0" },
           maxStdoutBytes: 1024,
           maxStderrBytes: 1024,
         },
         t("operations.openRepository"),
         root,
       );
-      if (head.cancelled || head.outputLimitExceeded || ![0, 128].includes(head.exitCode))
+
+      if (head.outputLimitExceeded || ![0, 128].includes(head.exitCode))
         throw new GitError({
           kind: "invalid-input",
           operation: t("operations.openRepository"),

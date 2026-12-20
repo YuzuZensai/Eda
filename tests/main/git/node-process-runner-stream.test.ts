@@ -8,6 +8,43 @@ vi.mock("node:child_process", async (importOriginal) => {
   return { ...original, spawn: vi.fn() };
 });
 
+it("keeps an active transfer alive when either stream produces partial progress", async () => {
+  const child = new ChildProcess();
+  child.stdin = new PassThrough();
+  child.stdout = new PassThrough();
+  child.stderr = new PassThrough();
+
+  vi.mocked(spawn).mockImplementationOnce(() => {
+    queueMicrotask(() => {
+      vi.advanceTimersByTime(900);
+      child.stdout!.emit("data", Buffer.from("partial"));
+      vi.advanceTimersByTime(900);
+      child.stderr!.emit("data", Buffer.from("progress"));
+      vi.advanceTimersByTime(900);
+      child.emit("close", 0);
+    });
+
+    return child;
+  });
+
+  vi.useFakeTimers();
+
+  try {
+    const result = await new NodeProcessRunner().run({
+      executable: process.execPath,
+      args: [],
+      env: {},
+      idleTimeoutMs: 1000,
+    });
+
+    expect(result.timedOut).toBeFalsy();
+    expect(result.exitCode).toBe(0);
+    expect(vi.getTimerCount()).toBe(0);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it.each([true, false])(
   "preserves UTF-8 split across stderr chunks (newline: %s)",
   async (newline) => {

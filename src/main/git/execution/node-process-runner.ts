@@ -1,4 +1,4 @@
-import { spawn } from "node:child_process";
+import { spawn, type ChildProcess } from "node:child_process";
 import { join } from "node:path";
 import { StringDecoder } from "node:string_decoder";
 import { resolveExecutable } from "./executable";
@@ -50,17 +50,47 @@ export class NodeProcessRunner implements ProcessRunner {
       const stderrChunks: Buffer[] = [];
       const maxStdoutBytes = request.maxStdoutBytes ?? 16 * 1024 * 1024;
       const maxStderrBytes = request.maxStderrBytes ?? 1024 * 1024;
+      const progress = request.collapseStderrProgress ? progressCapture(maxStderrBytes) : undefined;
+
       let stdoutBytes = 0;
       let stderrBytes = 0;
       let outputLimitExceeded: "stdout" | "stderr" | undefined;
       let cancelled = false;
+      let timedOut = false;
       let settled = false;
       const stdoutLines = request.onStdoutLine && lineReader(request.onStdoutLine);
       const stderrLines = request.onStderrLine && lineReader(request.onStderrLine);
       let stopKillTimer: (() => void) | undefined;
 
+      const idleTimer =
+        request.idleTimeoutMs === undefined
+          ? undefined
+          : setTimeout(() => {
+              timedOut = true;
+              stop();
+            }, request.idleTimeoutMs);
+
+      idleTimer?.unref();
+
+      const closePipes = () => {
+        child.stdout.destroy();
+        child.stderr.destroy();
+        child.stdin.destroy();
+      };
+
       const stop = () => {
-        stopKillTimer ??= killTree(child.pid);
+        clearTimeout(idleTimer);
+
+        if (stopKillTimer) return;
+
+        // A helper can inherit the pipes and keep "close" pending after Git exits.
+        if (child.exitCode !== null || child.signalCode !== null) {
+          closePipes();
+          return;
+        }
+
+        stopKillTimer = killTree(child);
+        if (process.platform === "win32") child.once("exit", closePipes);
       };
 
       const onAbort = () => {
@@ -77,6 +107,7 @@ export class NodeProcessRunner implements ProcessRunner {
       }
 
       const cleanup = () => {
+        clearTimeout(idleTimer);
         request.signal?.removeEventListener("abort", onAbort);
         stopKillTimer?.();
       };
@@ -103,14 +134,31 @@ export class NodeProcessRunner implements ProcessRunner {
       };
 
       child.stdout?.on("data", (chunk: Buffer) => {
+        if (!stopKillTimer) idleTimer?.refresh();
+
         const previousBytes = stdoutBytes;
         stdoutBytes = capture(chunk, stdoutChunks, stdoutBytes, maxStdoutBytes, "stdout");
         stdoutLines?.write(chunk.subarray(0, stdoutBytes - previousBytes));
       });
 
       child.stderr?.on("data", (chunk: Buffer) => {
-        const previousBytes = stderrBytes;
+        if (!stopKillTimer) idleTimer?.refresh();
 
+        if (progress) {
+          if (outputLimitExceeded) return;
+
+          const consumed = progress.write(chunk);
+          stderrLines?.write(chunk.subarray(0, consumed));
+
+          if (consumed < chunk.length) {
+            outputLimitExceeded = "stderr";
+            stop();
+          }
+
+          return;
+        }
+
+        const previousBytes = stderrBytes;
         stderrBytes = capture(chunk, stderrChunks, stderrBytes, maxStderrBytes, "stderr");
 
         stderrLines?.write(chunk.subarray(0, stderrBytes - previousBytes));
@@ -137,15 +185,16 @@ export class NodeProcessRunner implements ProcessRunner {
         stdoutLines?.end();
         stderrLines?.end();
 
-        if (inputError && code === 0 && !cancelled && !outputLimitExceeded) {
+        if (inputError && code === 0 && !cancelled && !timedOut && !outputLimitExceeded) {
           reject(inputError);
           return;
         }
         resolve({
           exitCode: code ?? (cancelled ? 130 : 1),
           stdout: Buffer.concat(stdoutChunks),
-          stderr: Buffer.concat(stderrChunks),
+          stderr: progress?.result() ?? Buffer.concat(stderrChunks),
           cancelled,
+          ...(timedOut && { timedOut }),
           ...(outputLimitExceeded !== undefined && { outputLimitExceeded }),
         });
       });
@@ -170,12 +219,38 @@ export class NodeProcessRunner implements ProcessRunner {
   }
 }
 
+// A bare carriage return overwrites Git's current progress line.
+function progressCapture(limit: number) {
+  const bytes = Buffer.alloc(limit);
+  let length = 0;
+  let lineStart = 0;
+
+  return {
+    write(chunk: Buffer) {
+      for (let index = 0; index < chunk.length; index++) {
+        const byte = chunk[index]!;
+
+        if (bytes[length - 1] === 13 && byte !== 10) length = lineStart;
+        if (length === limit) return index;
+
+        bytes[length++] = byte;
+        if (byte === 10) lineStart = length;
+      }
+
+      return chunk.length;
+    },
+
+    result: () => bytes.subarray(0, length),
+  };
+}
+
 function lineReader(emit: (line: string) => void) {
   const decoder = new StringDecoder("utf8");
   let pending = "";
   return {
     write(chunk: Buffer) {
-      const lines = (pending + decoder.write(chunk)).split(/\r\n|\r|\n/);
+      const lines = decoder.write(chunk).split(/\r\n|\r|\n/);
+      lines[0] = pending + lines[0];
       pending = lines.pop() ?? "";
       for (const line of lines) if (line) emit(line);
     },
@@ -195,10 +270,15 @@ function cancelledResult(): ProcessResult {
   };
 }
 
-function killTree(pid: number | undefined): () => void {
+function killTree(child: ChildProcess): () => void {
+  const pid = child.pid;
   if (pid === undefined) return () => {};
 
   let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const fallback = () => {
+    if (child.exitCode === null && child.signalCode === null) child.kill("SIGKILL");
+  };
 
   try {
     if (process.platform === "win32") {
@@ -208,22 +288,28 @@ function killTree(pid: number | undefined): () => void {
         {
           shell: false,
           windowsHide: true,
+          stdio: "ignore",
+          timeout: 5000,
         },
-      ).once("error", () => {
-        try {
-          process.kill(pid);
-        } catch {}
-      });
+      )
+        .once("error", fallback)
+        .once("exit", (code) => {
+          if (code !== 0) fallback();
+        });
     } else {
       process.kill(-pid, "SIGTERM");
       timer = setTimeout(() => {
         try {
           process.kill(-pid, "SIGKILL");
-        } catch {}
+        } catch {
+          fallback();
+        }
       }, 1500);
       timer.unref();
     }
-  } catch {}
+  } catch {
+    fallback();
+  }
 
   return () => {
     if (timer) clearTimeout(timer);

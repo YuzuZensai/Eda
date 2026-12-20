@@ -12,6 +12,7 @@ export const EXPECTED_KINDS = [
   "github-auth-required",
   "github-access-required",
   "network-failed",
+  "timed-out",
   "merge-conflict",
   "lock-contention",
   "dirty-working-tree",
@@ -78,6 +79,7 @@ export interface GitErrorData extends AppErrorData {
   operation: string;
   repositoryPath?: string;
   exitCode?: number;
+  operationId?: string;
   rawStderr?: string;
 }
 
@@ -92,6 +94,7 @@ export class GitError extends AppError implements GitErrorData {
   readonly action: ErrorText | undefined;
   readonly repositoryPath?: string;
   readonly exitCode?: number;
+  operationId?: string;
   readonly rawStderr?: string;
 
   constructor(data: GitErrorInput) {
@@ -125,6 +128,7 @@ export class GitError extends AppError implements GitErrorData {
       ...(this.action && { action: sanitizeText(this.action) }),
       kind: this.kind,
       operation: this.operation,
+      ...(this.operationId && { operationId: this.operationId }),
       message: this.message,
       ...(this.suggestedAction !== undefined && { suggestedAction: this.suggestedAction }),
       ...(this.repositoryPath !== undefined && { repositoryPath: this.repositoryPath }),

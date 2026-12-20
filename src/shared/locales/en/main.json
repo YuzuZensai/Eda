@@ -200,6 +200,7 @@
   "main.git.gitService.theHistoryPageIsOutsideTheSupportedRange": "The history page is outside the supported range.",
   "main.git.gitService.theOperationWasCancelled": "The {operation} operation was cancelled.",
   "main.git.gitService.thisAnnotatedTagHasNoSignature": "This annotated tag has no signature.",
+  "main.git.gitService.timedOut": "Git timed out during {operation}.",
   "main.git.gitService.tooManyFilePathsWereRequested": "Too many file paths were requested.",
   "main.git.gitService.unsupportedStatusEncoding": "Git status contains a name with invalid UTF-8. Rename it using Git or your file manager, then refresh to work with these changes.",
   "main.git.gitService.writeAShortSummaryOfTheChangeAndTryAgain": "Write a short summary of the change and try again.",

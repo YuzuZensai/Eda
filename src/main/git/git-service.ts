@@ -62,6 +62,8 @@ import {
 } from "./validation";
 
 const PATCH_CONFIG = ["-c", "core.quotePath=false", "-c", "diff.suppressBlankEmpty=false"];
+const PATHS_FROM_STDIN = ["--pathspec-from-file=-", "--pathspec-file-nul"];
+const TRANSFER_COMMANDS = new Set(["clone", "fetch", "push", "ls-remote", "lfs", "submodule"]);
 
 function unifiedDiffFlags(options: DiffDisplayOptions = {}) {
   const lines = options.context === "full" ? 2147483647 : options.context === "expanded" ? 30 : 3;
@@ -273,7 +275,12 @@ export class GitService {
             "init.templateDir=",
           );
         } else {
-          const repository = await this.trust.checked(options.cwd, signal);
+          const repository = await this.trust.checked(
+            options.cwd,
+            signal,
+            isReadOnly ? null : "HEAD",
+          );
+
           if (!repository.trusted) {
             repositoryArgs.push(
               ...(repository.execution?.restrictions ?? ["-c", "core.hooksPath=/dev/null"]),
@@ -379,6 +386,8 @@ export class GitService {
         env,
         ...(options.stdin !== undefined && { stdin: options.stdin }),
         ...(signal !== undefined && { signal }),
+        idleTimeoutMs: TRANSFER_COMMANDS.has(command) ? 600_000 : 300_000,
+        collapseStderrProgress: TRANSFER_COMMANDS.has(command) && args.includes("--progress"),
         onStderrLine: reportProgress,
         ...(options.reportStdoutProgress && { onStdoutLine: reportProgress }),
         ...(options.maxStdoutBytes !== undefined && { maxStdoutBytes: options.maxStdoutBytes }),
@@ -401,18 +410,6 @@ export class GitService {
           "main.git.gitService.narrowTheRequestToFewerCommitsOrFilesAndTryAgain",
         ),
         ...(options.cwd !== undefined && { repositoryPath: options.cwd }),
-      });
-    }
-
-    if (result.cancelled) {
-      throw new GitError({
-        kind: "cancelled",
-        operation: options.operation,
-        message: errorText("main.git.gitService.theOperationWasCancelled", {
-          operation: options.operation,
-        }),
-        ...(options.cwd !== undefined && { repositoryPath: options.cwd }),
-        exitCode: result.exitCode,
       });
     }
 
@@ -1010,7 +1007,12 @@ export class GitService {
   async stage(path: string, paths: readonly string[]): Promise<void> {
     const safe = literalPathspecs(paths, t("operations.stageChanges"));
     if (safe.length === 0) return;
-    await this.exec(["add", "--", ...safe], { cwd: path, operation: t("operations.stageChanges") });
+
+    await this.exec(["add", ...PATHS_FROM_STDIN], {
+      cwd: path,
+      operation: t("operations.stageChanges"),
+      stdin: safe.join("\0") + "\0",
+    });
   }
 
   async stageAll(path: string): Promise<void> {
@@ -1025,18 +1027,14 @@ export class GitService {
 
     if (safe.length === 0) return;
 
-    if (await this.hasCommits(path)) {
-      await this.exec(["restore", "--staged", "--", ...safe], {
-        cwd: path,
-        operation: t("operations.unstageChanges"),
-      });
+    const command = (await this.hasCommits(path))
+      ? ["restore", "--staged"]
+      : ["rm", "--cached", "-r", "--force"];
 
-      return;
-    }
-
-    await this.exec(["rm", "--cached", "-r", "--force", "--", ...safe], {
+    await this.exec([...command, ...PATHS_FROM_STDIN], {
       cwd: path,
       operation: t("operations.unstageChanges"),
+      stdin: safe.join("\0") + "\0",
     });
   }
 
@@ -1350,9 +1348,10 @@ export class GitService {
     return parseTags(fields);
   }
 
-  async remoteNames(path: string): Promise<string[]> {
+  async remoteNames(path: string, signal?: AbortSignal): Promise<string[]> {
     const { stdout } = await this.exec(["remote"], {
       cwd: path,
+      ...(signal && { signal }),
       operation: t("operations.readRemoteNames"),
       maxStdoutBytes: 64 * 1024,
     });

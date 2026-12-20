@@ -112,6 +112,7 @@ async function probeVersion(
   const result = await runner.run({
     executable: path,
     args: ["--version"],
+    signal: AbortSignal.timeout(10_000),
     env: {
       ...environment,
       ...buildGitEnvironment({ configScope: "none" }),
@@ -119,7 +120,7 @@ async function probeVersion(
     },
   });
 
-  if (result.exitCode !== 0) {
+  if (result.cancelled || result.outputLimitExceeded || result.exitCode !== 0) {
     throw new AppError(
       errorText(ERROR_MESSAGE_KEYS[ERROR_CODE.GIT_PROCESS_FAILED], { exitCode: result.exitCode }),
     );
