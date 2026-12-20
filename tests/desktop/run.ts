@@ -8,6 +8,7 @@ const suites = [
   "tutorial",
   "commands",
   "debug",
+  "release-import",
   "navigation",
   "updates",
   "homebrew-updates",

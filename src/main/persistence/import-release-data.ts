@@ -16,23 +16,35 @@ import { backup, DatabaseSync } from "node:sqlite";
 import { errorText } from "@shared/error-codes";
 import { GitError } from "@shared/errors";
 import { t } from "@shared/i18n";
+import { isRecord } from "@shared/validation";
 import { openDatabase } from "./database";
+
+function invalidReleaseData(): GitError {
+  return new GitError({
+    kind: "invalid-input",
+    operation: t("operations.importReleaseData"),
+    message: errorText("main.appData.releaseDataUnavailable"),
+  });
+}
+
+function readLocalState(path: string): Record<string, unknown> {
+  if (!lstatSync(path).isFile()) throw invalidReleaseData();
+
+  const state: unknown = JSON.parse(readFileSync(path, "utf8"));
+  if (!isRecord(state)) throw invalidReleaseData();
+
+  return state;
+}
 
 export async function prepareReleaseDataImport(
   releasePath: string,
   developmentPath: string,
-): Promise<void> {
-  const fail = () =>
-    new GitError({
-      kind: "invalid-input",
-      operation: t("operations.importReleaseData"),
-      message: errorText("main.appData.releaseDataUnavailable"),
-    });
-  if (!existsSync(releasePath)) throw fail();
-  if (realpathSync(releasePath) === realpathSync(developmentPath)) throw fail();
+): Promise<() => void> {
+  if (!existsSync(releasePath)) throw invalidReleaseData();
+  if (realpathSync(releasePath) === realpathSync(developmentPath)) throw invalidReleaseData();
 
   const sourcePath = join(releasePath, "eda.db");
-  if (!existsSync(sourcePath) || !lstatSync(sourcePath).isFile()) throw fail();
+  if (!existsSync(sourcePath) || !lstatSync(sourcePath).isFile()) throw invalidReleaseData();
 
   const stage = mkdtempSync(join(developmentPath, ".release-import-"));
 
@@ -46,7 +58,8 @@ export async function prepareReleaseDataImport(
           )
           .get()
       )
-        throw fail();
+        throw invalidReleaseData();
+
       await backup(source, join(stage, "eda.db"));
     } finally {
       source.close();
@@ -57,20 +70,40 @@ export async function prepareReleaseDataImport(
         candidate.raw.prepare("PRAGMA quick_check").get()?.["quick_check"] !== "ok" ||
         candidate.raw.prepare("PRAGMA foreign_key_check").all().length
       )
-        throw fail();
+        throw invalidReleaseData();
     } finally {
       candidate.close();
     }
 
     const vault = join(releasePath, "secrets.vault");
     if (existsSync(vault)) {
-      if (!lstatSync(vault).isFile()) throw fail();
+      if (!lstatSync(vault).isFile()) throw invalidReleaseData();
+
       copyFileSync(vault, join(stage, "secrets.vault"), constants.COPYFILE_EXCL);
-      if (process.platform !== "win32") chmodSync(join(stage, "secrets.vault"), 0o600);
+
+      if (process.platform === "win32") {
+        const path = join(releasePath, "Local State");
+        if (!existsSync(path)) throw invalidReleaseData();
+
+        const crypt = readLocalState(path)["os_crypt"];
+
+        if (
+          !isRecord(crypt) ||
+          typeof crypt["encrypted_key"] !== "string" ||
+          !crypt["encrypted_key"]
+        )
+          throw invalidReleaseData();
+
+        writeFileSync(join(stage, "windows-vault-key"), crypt["encrypted_key"], { flag: "wx" });
+      } else chmodSync(join(stage, "secrets.vault"), 0o600);
     }
 
-    rmSync(join(developmentPath, ".release-import-pending"), { recursive: true, force: true });
-    renameSync(stage, join(developmentPath, ".release-import-pending"));
+    const pending = join(developmentPath, ".release-import-pending");
+    if (existsSync(pending)) throw invalidReleaseData();
+
+    renameSync(stage, pending);
+
+    return () => rmSync(pending, { recursive: true, force: true });
   } finally {
     rmSync(stage, { recursive: true, force: true });
   }
@@ -85,6 +118,16 @@ export function applyReleaseDataImport(developmentPath: string, required = true)
   if (!required && !existsSync(stage)) return previousCleanup;
 
   const managed = ["eda.db", "eda.db-wal", "eda.db-shm", "eda.db-journal", "secrets.vault"];
+  const incoming = ["eda.db", "secrets.vault"];
+
+  const keyPath = join(stage, "windows-vault-key");
+  const hasWindowsKey = process.platform === "win32" && existsSync(keyPath);
+
+  if (hasWindowsKey) {
+    managed.push("Local State");
+    incoming.push("Local State");
+  }
+
   const journal = join(stage, "original-files.json");
   const previous = (name: string) => join(stage, "previous-" + name);
   const finish = () => {
@@ -108,11 +151,8 @@ export function applyReleaseDataImport(developmentPath: string, required = true)
   if (existsSync(journal)) {
     const original: unknown = JSON.parse(readFileSync(journal, "utf8"));
     if (!Array.isArray(original) || !original.every((name) => managed.includes(name)))
-      throw new GitError({
-        kind: "invalid-input",
-        operation: t("operations.importReleaseData"),
-        message: errorText("main.appData.releaseDataUnavailable"),
-      });
+      throw invalidReleaseData();
+
     rollback(original);
     return true;
   }
@@ -127,17 +167,29 @@ export function applyReleaseDataImport(developmentPath: string, required = true)
     rollback(original);
     return true;
   }
-  if (!lstatSync(join(stage, "eda.db")).isFile())
-    throw new GitError({
-      kind: "invalid-input",
-      operation: t("operations.importReleaseData"),
-      message: errorText("main.appData.releaseDataUnavailable"),
-    });
+
+  if (!lstatSync(join(stage, "eda.db")).isFile()) throw invalidReleaseData();
+
+  if (hasWindowsKey) {
+    // Electron reads the profile's vault key at startup and rewrites Local State on exit.
+    const path = join(developmentPath, "Local State");
+    const state = existsSync(path) ? readLocalState(path) : {};
+    const crypt = state["os_crypt"];
+
+    state["os_crypt"] = {
+      ...(isRecord(crypt) ? crypt : {}),
+      encrypted_key: readFileSync(keyPath, "utf8"),
+    };
+
+    writeFileSync(join(stage, "Local State"), JSON.stringify(state));
+  }
+
   const original = managed.filter((name) => existsSync(join(developmentPath, name)));
   recordOriginal(original);
   try {
     for (const name of original) renameSync(join(developmentPath, name), previous(name));
-    for (const name of ["eda.db", "secrets.vault"]) {
+
+    for (const name of incoming) {
       if (existsSync(join(stage, name))) renameSync(join(stage, name), join(developmentPath, name));
     }
   } catch (error) {

@@ -20,25 +20,60 @@ export function registerApplicationContents(contents: Electron.WebContents): voi
 
 let activeRequests = 0;
 let resetting = false;
-let installingUpdate = false;
+let restart: "update" | "import" | undefined;
+let onRequestsDrained: (() => void) | undefined;
+
+function endRestart(): void {
+  restart = undefined;
+}
 
 export function beginUpdateInstall(): () => void {
-  if (resetting || installingUpdate || activeRequests > 1)
+  if (resetting || restart || activeRequests > 1)
     throw new GitError({
       kind: "invalid-input",
       operation: t("operations.installUpdate"),
       message: errorText("main.transport.waitForOtherRequestsToFinishThenInstallTheUpdateAgain"),
     });
 
-  installingUpdate = true;
+  restart = "update";
 
-  return () => {
-    installingUpdate = false;
-  };
+  return endRestart;
+}
+
+export async function beginReleaseDataImport(): Promise<() => void> {
+  const busy = () =>
+    new GitError({
+      kind: "invalid-input",
+      operation: t("operations.importReleaseData"),
+      message: errorText("main.appData.busy"),
+    });
+
+  if (resetting || restart || onRequestsDrained) throw busy();
+
+  // Closing the confirmation dialog can trigger refresh requests.
+  if (activeRequests > 1) {
+    await new Promise<void>((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        onRequestsDrained = undefined;
+        reject(busy());
+      }, 5_000);
+
+      onRequestsDrained = () => {
+        clearTimeout(timeout);
+        onRequestsDrained = undefined;
+        restart = "import";
+        resolve();
+      };
+    });
+  } else {
+    restart = "import";
+  }
+
+  return endRestart;
 }
 
 export async function exclusivelyReset(work: () => Promise<void>): Promise<void> {
-  if (resetting || installingUpdate || activeRequests > 1)
+  if (resetting || restart || activeRequests > 1)
     throw new GitError({
       kind: "invalid-input",
       operation: t("operations.resetAppData"),
@@ -72,16 +107,24 @@ export function handle(channel: IpcChannel, handler: Handler): void {
         message: errorText("main.transport.untrustedFrame"),
       });
 
-    const savingForUpdate =
+    const savingForRestart =
       channel === IPC_CHANNELS.sessionsChange || channel === IPC_CHANNELS.sessionsReadyToClose;
 
-    if (resetting || (installingUpdate && !savingForUpdate))
+    if (resetting)
       return err({
         kind: "invalid-input",
         operation: channel,
-        message: installingUpdate
-          ? errorText("main.transport.edaIsRestartingToInstallAnUpdatePleaseWait")
-          : errorText("main.transport.edaIsResettingPleaseWait"),
+        message: errorText("main.transport.edaIsResettingPleaseWait"),
+      });
+
+    if (restart && !savingForRestart)
+      return err({
+        kind: "invalid-input",
+        operation: channel,
+        message:
+          restart === "import"
+            ? errorText("main.appData.copying")
+            : errorText("main.transport.edaIsRestartingToInstallAnUpdatePleaseWait"),
       });
 
     activeRequests++;
@@ -108,6 +151,8 @@ export function handle(channel: IpcChannel, handler: Handler): void {
       });
     } finally {
       activeRequests--;
+
+      if (activeRequests === 1) onRequestsDrained?.();
     }
   });
 }

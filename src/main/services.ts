@@ -54,7 +54,7 @@ import { SshHostTrustRunner } from "./git/security/ssh-host-trust";
 import { IdentityManager } from "./identity/identity-manager";
 import { ProfileService } from "./identity/profile-service";
 import { ProfileSessions } from "./identity/profile-sessions";
-import { beginUpdateInstall, broadcast } from "./ipc/transport";
+import { beginReleaseDataImport, beginUpdateInstall, broadcast } from "./ipc/transport";
 import { OperationManager } from "./operations/operation-manager";
 import { ContentRecoveryRepository } from "./persistence/content-recovery-repository";
 import { openDatabase } from "./persistence/database";
@@ -484,7 +484,8 @@ export async function createServices(): Promise<Services> {
 
         const releasePath = join(app.getPath("appData"), "Eda");
 
-        const release = beginUpdateInstall();
+        const release = await beginReleaseDataImport();
+
         try {
           await backgroundFetch.stop();
           if (operations.busy)
@@ -494,8 +495,15 @@ export async function createServices(): Promise<Services> {
               message: errorText("main.appData.finishOperations"),
             });
           await identity.serialize(async () => undefined);
-          await prepareReleaseDataImport(releasePath, app.getPath("userData"));
-          await restartApplication({ action: "import-release-data" });
+
+          const discard = await prepareReleaseDataImport(releasePath, app.getPath("userData"));
+
+          try {
+            await restartApplication({ action: "import-release-data" });
+          } catch (error) {
+            discard();
+            throw error;
+          }
         } catch (error) {
           release();
           backgroundFetch.start();

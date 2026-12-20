@@ -38,6 +38,14 @@ beforeEach(async () => {
     db.close();
   }
   await writeFile(join(development, "secrets.vault"), "development credentials");
+
+  await writeFile(
+    join(release, "Local State"),
+    JSON.stringify({
+      os_crypt: { encrypted_key: "release-key" },
+      preference: "release",
+    }),
+  );
 });
 
 afterEach(async () => {
@@ -91,6 +99,56 @@ it("removes development credentials and stale SQLite sidecars when release has n
   expect(strength(development)).toBe(70);
 });
 
+it("discards an unconfirmed restart so an ordinary launch keeps development data", async () => {
+  const discard = await prepareReleaseDataImport(release, development);
+  discard();
+
+  expect(applyReleaseDataImport(development, false)).toBe(false);
+  expect(strength(development)).toBe(20);
+  expect(await readFile(join(development, "secrets.vault"), "utf8")).toBe(
+    "development credentials",
+  );
+});
+
+it.runIf(process.platform === "win32")(
+  "installs only the protected vault key while retaining the latest development preferences",
+  async () => {
+    const localState = join(development, "Local State");
+    const releaseState = await readFile(join(release, "Local State"), "utf8");
+
+    await writeFile(join(release, "secrets.vault"), "release credentials");
+    await prepareReleaseDataImport(release, development);
+
+    await writeFile(
+      localState,
+      JSON.stringify({
+        os_crypt: { encrypted_key: "old", audit_enabled: true },
+        preference: "dev",
+      }),
+    );
+
+    applyReleaseDataImport(development);
+
+    expect(JSON.parse(await readFile(localState, "utf8"))).toEqual({
+      os_crypt: { encrypted_key: "release-key", audit_enabled: true },
+      preference: "dev",
+    });
+    expect(await readFile(join(release, "Local State"), "utf8")).toBe(releaseState);
+  },
+);
+
+it.runIf(process.platform === "win32")(
+  "rejects a Windows vault without its protected key before replacing any data",
+  async () => {
+    await writeFile(join(release, "secrets.vault"), "release credentials");
+    await writeFile(join(release, "Local State"), "{}");
+
+    await expect(prepareReleaseDataImport(release, development)).rejects.toThrow();
+    expect(applyReleaseDataImport(development, false)).toBe(false);
+    expect(strength(development)).toBe(20);
+  },
+);
+
 it("preserves development data when the release migration history is incompatible", async () => {
   const db = openDatabase(join(release, "eda.db"));
   db.raw.exec("UPDATE __drizzle_migrations SET hash = 'incompatible'");
@@ -115,6 +173,11 @@ it("refuses to overwrite the release folder even through an alias", async () => 
 
 it("rolls back the development database and credentials if installing the copied vault fails", async () => {
   await writeFile(join(release, "secrets.vault"), "release credentials");
+  const localState = join(development, "Local State");
+  const previousState = JSON.stringify({ os_crypt: { encrypted_key: "dev-key" } });
+
+  await writeFile(localState, previousState);
+
   await prepareReleaseDataImport(release, development);
   const rename = fs.renameSync;
   const original = vi.mocked(rename).getMockImplementation()!;
@@ -124,6 +187,8 @@ it("rolls back the development database and credentials if installing the copied
     original(source, destination);
   });
   expect(() => applyReleaseDataImport(development)).toThrow("fixture installation failure");
+
+  expect(await readFile(localState, "utf8")).toBe(previousState);
   expect(strength(development)).toBe(20);
   expect(await readFile(join(development, "secrets.vault"), "utf8")).toBe(
     "development credentials",

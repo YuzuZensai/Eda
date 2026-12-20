@@ -1,4 +1,5 @@
 import { errorFixture } from "../../helpers/error";
+import { deferred } from "../../helpers/deferred";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { rendererUrl } from "@main/application/renderer-url";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -11,6 +12,7 @@ import type { Identity } from "@shared/identity/identity";
 import type { Services } from "@main/services";
 import { registerIpcHandlers } from "@main/ipc/register";
 import {
+  beginReleaseDataImport,
   beginUpdateInstall,
   registerApplicationContents,
   withRepositoryChange,
@@ -720,6 +722,81 @@ describe("IPC registration", () => {
     expect(mocks.importReleaseData).toHaveBeenCalledOnce();
     expect(mocks.resetData).not.toHaveBeenCalled();
     expect(electron.reload).not.toHaveBeenCalled();
+  });
+
+  it("waits for an overlapping request before reserving a release import", async () => {
+    const mocks = setup();
+    const dialog = deferred<{ response: number }>();
+    const copying = deferred<void>();
+    const finish = deferred<void>();
+
+    electron.showMessageBox
+      .mockReturnValueOnce(dialog.promise)
+      .mockResolvedValueOnce({ response: 1 });
+
+    mocks.importReleaseData.mockImplementationOnce(async () => {
+      const release = await beginReleaseDataImport();
+
+      copying.resolve();
+      await finish.promise;
+      release();
+    });
+
+    const other = invoke(IPC_CHANNELS.appDebug, "reset-data");
+    const request = invoke(IPC_CHANNELS.appDebug, "import-release-data");
+
+    await vi.waitFor(() => expect(mocks.importReleaseData).toHaveBeenCalledOnce());
+    expect(await invoke(IPC_CHANNELS.operationsList)).toMatchObject({ ok: true });
+
+    dialog.resolve({ response: 0 });
+    expect(await other).toMatchObject({ ok: true });
+    await copying.promise;
+
+    try {
+      expect(await invoke(IPC_CHANNELS.operationsList)).toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining("copying release data") },
+      });
+    } finally {
+      finish.resolve();
+    }
+
+    expect(await request).toMatchObject({ ok: true });
+    expect(await invoke(IPC_CHANNELS.operationsList)).toMatchObject({ ok: true });
+  });
+
+  it("times out a blocked import with a copy-specific error and allows a retry", async () => {
+    const mocks = setup();
+    const dialog = deferred<{ response: number }>();
+
+    electron.showMessageBox
+      .mockReturnValueOnce(dialog.promise)
+      .mockResolvedValueOnce({ response: 1 })
+      .mockResolvedValueOnce({ response: 1 });
+
+    mocks.importReleaseData.mockImplementation(async () => {
+      const release = await beginReleaseDataImport();
+      release();
+    });
+
+    vi.useFakeTimers();
+    const other = invoke(IPC_CHANNELS.appDebug, "reset-data");
+
+    try {
+      const request = invoke(IPC_CHANNELS.appDebug, "import-release-data");
+      await vi.advanceTimersByTimeAsync(5_000);
+
+      expect(await request).toMatchObject({
+        ok: false,
+        error: { message: expect.stringContaining("try copying release data again") },
+      });
+    } finally {
+      vi.useRealTimers();
+      dialog.resolve({ response: 0 });
+      await other;
+    }
+
+    expect(await invoke(IPC_CHANNELS.appDebug, "import-release-data")).toMatchObject({ ok: true });
   });
 
   it("blocks stale requests during reset and releases the bridge after a failed reset", async () => {

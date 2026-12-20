@@ -3,6 +3,8 @@
   "gitDiagnostics.installLfs": "Install Git LFS for the selected Git executable and try again.",
   "gitDiagnostics.lfsDownload": "Git LFS could not download the file content.",
   "gitDiagnostics.lfsMissing": "Git LFS is unavailable to the selected Git installation.",
+  "main.appData.busy": "Another request is still running. Let it finish, then try copying release data again.",
+  "main.appData.copying": "Eda is copying release data. Please wait.",
   "main.appData.developmentOnly": "Copying release data is only available in a development app with a separate data folder.",
   "main.appData.finishOperations": "Finish running Git operations before copying release data.",
   "main.appData.importAction": "Copy and restart",
