@@ -3,7 +3,6 @@ import { RotateCcwIcon as RotateCcw } from "../../../components/ui/icons";
 import { defaultCommitPrefixes, parseCommitPrefixes } from "@shared/preferences/commit-prefix";
 import { useEffect, useId, useState } from "react";
 import { SETTING_DEFINITIONS } from "@shared/preferences/settings";
-import { preferenceSource } from "../../../stores/preferences-store";
 import { useScopedSetting } from "../hooks/useScopedSetting";
 import { Button, Checkbox, Textarea, IconButton, Dialog } from "../../../components/ui/index";
 
@@ -12,6 +11,8 @@ export function CommitPrefixSettings({ owner }: { owner: "application" | "profil
   const enabled = useScopedSetting("conventionalCommitsEnabled", owner);
   const prefixes = useScopedSetting("commitPrefixes", owner);
   const savedText = prefixes.resolved.value.join("\n");
+
+  const [editing, setEditing] = useState(false);
   const [resetOpen, setResetOpen] = useState(false);
   const [resetting, setResetting] = useState(false);
   const [text, setText] = useState(savedText);
@@ -40,9 +41,9 @@ export function CommitPrefixSettings({ owner }: { owner: "application" | "profil
       </Checkbox>
 
       <p className="text-xs text-text-secondary">
-        {t("settings.commitPrefixSettings.selectingAPrefixAddsItToTheSaved", {
-          value1: preferenceSource(enabled.resolved),
-        })}
+        {enabled.resolved.value
+          ? t("settings.commitPrefixSettings.selectingAPrefixAddsItToTheSaved")
+          : t("settings.commitPrefixSettings.off")}
       </p>
 
       {owner === "profile" && !enabled.following && (
@@ -51,47 +52,59 @@ export function CommitPrefixSettings({ owner }: { owner: "application" | "profil
         </Button>
       )}
 
-      <div className="flex items-center justify-between">
-        <label htmlFor={inputId} className="text-sm">
-          {t("settings.commitPrefixSettings.commitPrefixes")}
-        </label>
-
-        <IconButton
-          icon={<RotateCcw size={14} />}
-          aria-label={t("settings.commitPrefixSettings.resetCommitPrefixes")}
-          title={t("settings.commitPrefixSettings.resetCommitPrefixes")}
-          onClick={() => setResetOpen(true)}
-        />
-      </div>
-
-      <div>
-        <Textarea
-          id={inputId}
-          aria-label={t("settings.commitPrefixSettings.commitPrefixes")}
-          rows={4}
-          value={text}
-          onChange={(event) => setText(event.target.value)}
-          invalid={!valid}
-        />
-      </div>
-
-      <p className="text-xs text-text-secondary">
-        {t("settings.commitPrefixSettings.enterOneTypePerLineOrSeparateWith", {
-          value1: preferenceSource(prefixes.resolved),
-        })}
-      </p>
-
-      <div className="flex gap-2">
-        <Button size="sm" disabled={!valid || !changed} onClick={() => void prefixes.set(parsed)}>
-          {t("settings.commitPrefixSettings.savePrefixes")}
+      {!enabled.resolved.value && (
+        <Button size="sm" aria-expanded={editing} onClick={() => setEditing(!editing)}>
+          {t(editing ? "settings.commitPrefixSettings.hide" : "settings.commitPrefixSettings.edit")}
         </Button>
+      )}
 
-        {owner === "profile" && !prefixes.following && (
-          <Button size="sm" variant="secondary" onClick={() => void prefixes.reset()}>
-            {t("settings.commitPrefixSettings.followGlobalPrefixes")}
-          </Button>
-        )}
-      </div>
+      {(enabled.resolved.value || editing) && (
+        <>
+          <div className="flex items-center justify-between">
+            <label htmlFor={inputId} className="text-sm">
+              {t("settings.commitPrefixSettings.commitPrefixes")}
+            </label>
+
+            <IconButton
+              icon={<RotateCcw size={14} />}
+              aria-label={t("settings.commitPrefixSettings.resetCommitPrefixes")}
+              title={t("settings.commitPrefixSettings.resetCommitPrefixes")}
+              onClick={() => setResetOpen(true)}
+            />
+          </div>
+
+          <div>
+            <Textarea
+              id={inputId}
+              aria-label={t("settings.commitPrefixSettings.commitPrefixes")}
+              rows={4}
+              value={text}
+              onChange={(event) => setText(event.target.value)}
+              invalid={!valid}
+            />
+          </div>
+
+          <p className="text-xs text-text-secondary">
+            {t("settings.commitPrefixSettings.enterOneTypePerLineOrSeparateWith")}
+          </p>
+
+          <div className="flex gap-2">
+            <Button
+              size="sm"
+              disabled={!valid || !changed}
+              onClick={() => void prefixes.set(parsed)}
+            >
+              {t("settings.commitPrefixSettings.savePrefixes")}
+            </Button>
+
+            {owner === "profile" && !prefixes.following && (
+              <Button size="sm" variant="secondary" onClick={() => void prefixes.reset()}>
+                {t("settings.commitPrefixSettings.followGlobalPrefixes")}
+              </Button>
+            )}
+          </div>
+        </>
+      )}
 
       {resetOpen && (
         <Dialog

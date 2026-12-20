@@ -102,6 +102,9 @@ try {
   const remoteSave = page.getByRole("button", { name: "Save remote", exact: true });
   const originalViewport = page.viewportSize();
 
+  await remoteLoading.uncheck();
+  await page.getByRole("button", { name: "Add remote", exact: true }).click();
+
   for (const width of [1440, 1000]) {
     await page.setViewportSize({ width, height: 900 });
     await remoteLoading.check();

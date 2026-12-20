@@ -61,6 +61,7 @@ export function RepositoryRemotesSettings({ repositoryId }: { repositoryId: stri
         onEdit={setEdit}
         onRemove={setRemove}
         onSave={() =>
+          edit &&
           void run("main.remoteService.configureRemote", () =>
             window.eda.remotes.change(repositoryId, edit),
           )

@@ -37,6 +37,10 @@ it("asks for emoji style before resetting prefixes and leaves enablement alone",
     await act(async () => root.render(<CommitPrefixSettings owner="application" />));
     expect(container.textContent).not.toContain("Reset enablement");
 
+    expect(container.querySelector("textarea")).toBeNull();
+
+    await act(async () => button("Edit prefixes").click());
+
     const reset = container.querySelector<HTMLButtonElement>(
       '[aria-label="Reset commit prefixes"]',
     )!;
@@ -82,6 +86,13 @@ it("reports a failed prefix refresh and prevents editing stale values", async ()
 
   try {
     await act(async () => root.render(<CommitPrefixSettings owner="application" />));
+
+    await act(async () =>
+      Array.from(container.querySelectorAll("button"))
+        .find((item) => item.textContent === "Edit prefixes")!
+        .click(),
+    );
+
     expect(container.querySelector("textarea")).not.toBeNull();
     failRead = true;
     await act(async () => usePreferencesStore.setState({ values: { ...previous.values } }));

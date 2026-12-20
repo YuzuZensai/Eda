@@ -114,7 +114,7 @@ it("clears the old repository's tracking and remote edits when the target change
   await act(async () => root.render(<View repositoryId="other" />));
   expect(api.branch).toBe("develop");
   expect(api.upstream).toBe("");
-  expect(api.edit).toEqual({ kind: "add", name: "origin", url: "" });
+  expect(api.edit).toBeNull();
   expect(api.remove).toBeNull();
 });
 

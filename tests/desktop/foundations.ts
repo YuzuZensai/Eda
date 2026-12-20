@@ -557,7 +557,7 @@ try {
   await page.getByRole("button", { name: /On branch main/ }).waitFor();
   await command("Manage local references");
 
-  const manage = page.getByRole("dialog", { name: "Manage local references" });
+  const manage = page.getByRole("dialog", { name: "Delete local branches and tags" });
 
   await manage.getByRole("checkbox", { name: "feature/new", exact: true }).check();
   await manage.getByRole("checkbox", { name: "feature/renamed", exact: true }).check();
@@ -581,7 +581,10 @@ try {
 
   await manage.getByRole("button", { name: "Close", exact: true }).click();
   await page.keyboard.press(`${modifier}+w`);
-  await page.getByRole("button", { name: "Edit foundations", exact: true }).click();
+
+  await page.getByRole("button", { name: "More actions for foundations" }).click();
+  await page.getByRole("menuitem", { name: "Edit foundations", exact: true }).click();
+
   await page
     .getByRole("textbox", { name: "Repository display name", exact: true })
     .fill("Favourite project");
@@ -605,7 +608,10 @@ try {
     true,
   );
 
-  await page.getByRole("button", { name: "Open Favourite project in editor", exact: true }).click();
+  await page.getByRole("button", { name: "More actions for Favourite project" }).click();
+  await page
+    .getByRole("menuitem", { name: "Open Favourite project in editor", exact: true })
+    .click();
 
   let editor: { path: string; leaked: boolean } | undefined;
 

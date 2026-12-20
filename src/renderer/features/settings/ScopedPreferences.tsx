@@ -149,8 +149,6 @@ function ScopedPreferencesContent({ owner, section, preview = false }: ScopedPre
         </div>
       )}
 
-      {section === "git" && <CommitPrefixSettings owner={owner} />}
-
       {section === "git" && (
         <div className="border-b border-border-subtle pb-4">
           <h2 className="mb-3 text-sm font-medium">
@@ -195,6 +193,8 @@ function ScopedPreferencesContent({ owner, section, preview = false }: ScopedPre
           )}
         </div>
       )}
+
+      {section === "git" && <CommitPrefixSettings owner={owner} />}
     </fieldset>
   );
 }

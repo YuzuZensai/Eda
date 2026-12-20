@@ -1,3 +1,4 @@
+import { useAppStore } from "../../../stores/app-store";
 import { t } from "@shared/i18n";
 import type { RefObject } from "react";
 import { FetchSettings } from "../git/FetchSettings";
@@ -12,6 +13,10 @@ export function RepositorySyncSettings({
   repositoryId: string;
   anchors: RefObject<Partial<Record<SettingsSection, HTMLElement>>>;
 }) {
+  const name = useAppStore(
+    (state) => state.repositories.find((repo) => repo.id === repositoryId)?.name,
+  );
+
   return (
     <div className="space-y-8">
       <section
@@ -51,6 +56,7 @@ export function RepositorySyncSettings({
         aria-labelledby="repository-remotes-heading"
       >
         <h2 id="repository-remotes-heading" className="text-sm font-medium">
+          {name && <span className="text-text-tertiary">{name} / </span>}
           {t("settings.remotes")}
         </h2>
         <p className="text-xs text-text-tertiary">

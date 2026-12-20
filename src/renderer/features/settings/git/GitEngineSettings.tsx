@@ -3,6 +3,7 @@ import type { SettingValues } from "@shared/preferences/settings";
 import { useId, useState } from "react";
 import {
   DefinitionList,
+  CopyButton,
   TextButton,
   StateMessage,
   Disclosure,
@@ -26,6 +27,27 @@ export function GitEngineSettings() {
     value: SettingValues["gitEngine"];
   } | null>(null);
   const selected = pending?.confirmed === setting.resolved ? pending.value : setting.resolved.value;
+
+  const source =
+    engine?.source === "bundled"
+      ? t("gitEngineSettings.bundledGit")
+      : engine?.source === "custom"
+        ? t("settings.tools.git")
+        : t("gitEngineSettings.systemGit");
+
+  const version = (value: string) =>
+    /^\d+(?:\.\d+){1,4}/.exec(value)?.[0] ?? t("aboutSettings.unknown");
+
+  const summary =
+    engine &&
+    details.value &&
+    [
+      source + " " + version(engine.version),
+      details.value.lfsVersion
+        ? "Git LFS " + version(details.value.lfsVersion)
+        : t("gitDiagnostics.lfsMissing"),
+      details.value.platform,
+    ].join(" · ");
 
   const choose = async (value: SettingValues["gitEngine"]) => {
     const choice = { confirmed: setting.resolved, value };
@@ -98,18 +120,20 @@ export function GitEngineSettings() {
           title={t("settings.gitEngineSettings.runningGitDetails")}
           onToggle={(event) => setInspect(event.currentTarget.open)}
         >
-          <div className="mt-3">
+          <div className="mt-3 space-y-3">
+            {summary && (
+              <div className="flex items-center gap-2 text-xs">
+                <span className="selectable">{summary}</span>
+                <CopyButton label={t("gitDiagnostics.copySummary")} value={summary} />
+              </div>
+            )}
+
             <DefinitionList
               items={[
                 { label: t("settings.gitEngineSettings.version"), value: `Git ${engine.version}` },
                 {
                   label: t("settings.gitEngineSettings.installation"),
-                  value:
-                    engine.source === "bundled"
-                      ? t("gitEngineSettings.bundledGit")
-                      : engine.source === "custom"
-                        ? t("settings.tools.git")
-                        : t("gitEngineSettings.systemGit"),
+                  value: source,
                 },
                 {
                   label: t("settings.gitEngineSettings.executable"),
@@ -145,9 +169,11 @@ export function GitEngineSettings() {
                       {
                         label: t("gitDiagnostics.build"),
                         value: (
-                          <pre className="selectable whitespace-pre-wrap">
-                            {details.value.build}
-                          </pre>
+                          <Disclosure title={t("gitDiagnostics.showBuild")}>
+                            <pre className="selectable max-h-48 overflow-auto whitespace-pre-wrap break-all text-xs">
+                              {details.value.build}
+                            </pre>
+                          </Disclosure>
                         ),
                       },
                     ]

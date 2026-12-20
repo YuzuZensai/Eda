@@ -29,7 +29,13 @@ it("keeps trust actions out of repository rows and reviews only the repository b
     expect(container.querySelector("kbd")?.textContent).toBe("Cmd+P");
     expect(container.textContent).not.toMatch(/trust/i);
     await act(async () => {
-      container.querySelector<HTMLButtonElement>('[aria-label="Edit second"]')!.click();
+      container.querySelector<HTMLButtonElement>('[aria-label="More actions for second"]')!.click();
+    });
+
+    await act(async () => {
+      Array.from(document.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'))
+        .find((item) => item.textContent === "Edit second")!
+        .click();
     });
     const dialog = document.querySelector<HTMLElement>('[role="dialog"]')!;
     expect(dialog.textContent).toContain("Repository settings");
@@ -80,11 +86,15 @@ it("removes a missing repository directly from its row only after confirmation",
   };
   try {
     await act(async () => root.render(<RepositoryHome />));
+
+    await click("More actions for Missing");
     await click("Remove Missing from profile");
     expect(remove).not.toHaveBeenCalled();
     await click("Cancel");
     expect(remove).not.toHaveBeenCalled();
     expect(document.querySelector('[role="dialog"]')).toBeNull();
+
+    await click("More actions for Missing");
     await click("Remove Missing from profile");
     await click("Remove from profile");
     expect(remove).toHaveBeenCalledExactlyOnceWith("missing");

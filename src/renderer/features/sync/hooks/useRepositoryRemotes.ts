@@ -16,7 +16,7 @@ export function useRepositoryRemotes(repositoryId: string) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [branch, setBranch] = useState("");
   const [upstream, setUpstream] = useState("");
-  const [edit, setEdit] = useState<RemoteChange>({ kind: "add", name: "origin", url: "" });
+  const [edit, setEdit] = useState<RemoteChange | null>(null);
   const [remove, setRemove] = useState<string | null>(null);
   const [busy, setBusy] = useState<MessageKey | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -57,7 +57,7 @@ export function useRepositoryRemotes(repositoryId: string) {
     setState({ remotes: [], branches: [] });
     setBranch("");
     setUpstream("");
-    setEdit({ kind: "add", name: "origin", url: "" });
+    setEdit(null);
     setRemove(null);
     setError(null);
     setMessage(null);
@@ -87,6 +87,8 @@ export function useRepositoryRemotes(repositoryId: string) {
       if (!result.ok) {
         setError(`${errorMessage(result.error)} ${errorAction(result.error) ?? ""}`);
       } else {
+        if (kindKey === "main.remoteService.configureRemote") setEdit(null);
+
         setMessage(
           typeof result.value === "string" ? result.value : t("remotes.useRepositoryRemotes.saved"),
         );

@@ -61,7 +61,7 @@ export function ThemesPreview() {
 
 export function RemotesPreview() {
   const [loading, setLoading] = useState(true);
-  const [edit, setEdit] = useState<RemoteChange>({ kind: "add", name: "origin", url: "" });
+  const [edit, setEdit] = useState<RemoteChange | null>(null);
 
   return (
     <div className="space-y-4">
@@ -80,8 +80,8 @@ export function RemotesPreview() {
         busy={false}
         loading={loading}
         onEdit={setEdit}
-        onRemove={() => setEdit({ kind: "add", name: "", url: "" })}
-        onSave={() => setEdit({ kind: "add", name: "", url: "" })}
+        onRemove={() => setEdit(null)}
+        onSave={() => setEdit(null)}
       />
     </div>
   );

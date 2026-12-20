@@ -107,7 +107,10 @@ try {
   await expect(overview).toBeVisible();
   await expect(overview.getByText("Untrusted", { exact: true })).toHaveCount(0);
   await page.getByRole("button", { name: "Open a repository", exact: true }).click();
-  await page.getByRole("button", { name: "Edit source", exact: true }).click();
+
+  await page.getByRole("button", { name: "More actions for source" }).click();
+  await page.getByRole("menuitem", { name: "Edit source", exact: true }).click();
+
   const settings = page.getByRole("dialog", { name: "Repository settings", exact: true });
   await expect(settings.getByRole("button", { name: "Review trust…", exact: true })).toHaveCount(1);
   await page.screenshot({ path: resolve("screenshots/repository-settings.png") });
@@ -118,17 +121,25 @@ try {
     "source",
   );
   await settings.getByRole("button", { name: "Close dialog", exact: true }).click();
-  await page.getByRole("button", { name: "Remove source from profile", exact: true }).click();
+
+  await page.getByRole("button", { name: "More actions for source" }).click();
+  await page.getByRole("menuitem", { name: "Remove source from profile", exact: true }).click();
+
   const removal = page.getByRole("dialog", {
     name: "Remove repository from profile?",
     exact: true,
   });
   await removal.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(removal).toHaveCount(0);
-  await page.getByRole("button", { name: "Remove source from profile", exact: true }).click();
+
+  await page.getByRole("button", { name: "More actions for source" }).click();
+  await page.getByRole("menuitem", { name: "Remove source from profile", exact: true }).click();
   await removal.getByRole("button", { name: "Remove from profile", exact: true }).click();
   await expect(settings).toHaveCount(0);
-  await expect(page.getByRole("button", { name: "Edit source", exact: true })).toHaveCount(0);
+  await expect(
+    page.getByRole("button", { name: "More actions for source", exact: true }),
+  ).toHaveCount(0);
+
   await access(join(source, "README.md"));
   await access(join(source, ".git"));
   console.log(

@@ -234,6 +234,13 @@ try {
   await page.getByRole("button", { name: "Fetch options", exact: true }).click();
   await page.getByRole("menuitem", { name: "Manage remotes...", exact: true }).click();
   const remoteSettings = page.locator("#settings-repository-remotes");
+
+  await remoteSettings.getByRole("button", { name: "Add remote", exact: true }).click();
+  await expect(remoteSettings.getByLabel("Remote name")).toHaveValue("");
+
+  await remoteSettings.getByLabel("Remote name").fill("origin");
+  await expect(remoteSettings.getByRole("button", { name: "Save remote" })).toBeDisabled();
+
   await remoteSettings.getByLabel("Remote name").fill("backup");
   await remoteSettings.getByLabel("Remote URL").fill(remote);
   await remoteSettings.getByRole("button", { name: "Save remote", exact: true }).click();

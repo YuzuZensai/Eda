@@ -18,7 +18,7 @@ import {
 import { useLocalReferences } from "../../repository/hooks/useLocalReferences";
 import { useRepositoryStore } from "../../stores/repository-store";
 
-type Item = { name: string; kind: "branch" | "tag"; unavailable?: string };
+type Item = { name: string; kind: "branch" | "tag"; path?: string; unavailable?: string };
 
 function itemKey(item: Item) {
   return `${item.kind}:${item.name}`;
@@ -60,9 +60,14 @@ export function ManageReferencesDialog({
             kind: "branch",
             ...(ref.isHead || ref.worktreePath
               ? {
+                  ...(ref.worktreePath && { path: ref.worktreePath }),
                   unavailable: t("manageReferencesDialog.checkedOut", {
                     value1: ref.worktreePath
-                      ? t("manageReferencesDialog.in", { worktreePath: ref.worktreePath })
+                      ? t("manageReferencesDialog.in", {
+                          worktreePath:
+                            ref.worktreePath.split(/[\\/]/).filter(Boolean).at(-1) ??
+                            ref.worktreePath,
+                        })
                       : "",
                   }),
                 }
@@ -80,8 +85,22 @@ export function ManageReferencesDialog({
     groups.set(key, [...(groups.get(key) ?? []), item]);
   }
 
+  const targets = items.filter((item) => selected.includes(itemKey(item)) && !item.unavailable);
+
+  let deletion = t("manageReferencesDialog.deleteSelected");
+
+  if (targets.length === 1)
+    deletion = t(
+      targets[0]?.kind === "branch"
+        ? "manageReferencesDialog.oneBranch"
+        : "manageReferencesDialog.oneTag",
+    );
+
+  if (targets.length > 1)
+    deletion = t("manageReferencesDialog.deleteSelectedReferences", { length: targets.length });
+
   const remove = async () => {
-    if (!confirmed || !references || busy) return;
+    if (!confirmed || !references || busy || targets.length !== selected.length) return;
 
     if (commandUnavailable) {
       setError(commandUnavailable);
@@ -92,7 +111,7 @@ export function ManageReferencesDialog({
     setResults([]);
 
     try {
-      for (const item of items.filter((item) => selected.includes(itemKey(item)))) {
+      for (const item of targets) {
         if (!alive.current) break;
 
         const result =
@@ -134,16 +153,25 @@ export function ManageReferencesDialog({
       footer={
         <>
           <Button variant="quiet" onClick={onClose}>
-            {busy ? t("manageReferencesDialog.stopAfterCurrentAction") : t("common.close")}
+            {busy
+              ? t("manageReferencesDialog.stopAfterCurrentAction")
+              : results.length
+                ? t("common.close")
+                : t("common.cancel")}
           </Button>
           <Button
             variant="danger"
             disabled={
-              !references || !!commandUnavailable || busy || !confirmed || selected.length === 0
+              !references ||
+              !!commandUnavailable ||
+              busy ||
+              !confirmed ||
+              selected.length === 0 ||
+              targets.length !== selected.length
             }
             onClick={() => void remove()}
           >
-            {t("manageReferencesDialog.deleteSelectedReferences", { length: selected.length })}
+            {deletion}
           </Button>
         </>
       }
@@ -169,7 +197,11 @@ export function ManageReferencesDialog({
                 const key = itemKey(item);
 
                 return (
-                  <label key={key} className="flex gap-2 py-1 text-xs" title={item.unavailable}>
+                  <label
+                    key={key}
+                    className="flex gap-2 py-1 text-xs"
+                    title={item.path ?? item.unavailable}
+                  >
                     <CheckboxControl
                       checked={selected.includes(key)}
                       disabled={
@@ -237,14 +269,18 @@ export function ManageReferencesDialog({
             </ul>
           </section>
         )}
-        <Checkbox
-          className="flex gap-2"
-          checked={confirmed}
-          disabled={busy || !selected.length || !!commandUnavailable}
-          onChange={(event) => setConfirmed(event.target.checked)}
-        >
-          {t("manageReferencesDialog.deleteTheseLocalReferences")}
-        </Checkbox>
+
+        {selected.length > 0 && (
+          <Checkbox
+            className="flex gap-2"
+            checked={confirmed}
+            disabled={busy || !selected.length || !!commandUnavailable}
+            onChange={(event) => setConfirmed(event.target.checked)}
+          >
+            {t("manageReferencesDialog.deleteTheseLocalReferences")}
+          </Checkbox>
+        )}
+
         <div aria-live="polite" className="max-h-40 overflow-auto text-xs">
           {results.map((result) => (
             <p key={result.key} className="break-all">

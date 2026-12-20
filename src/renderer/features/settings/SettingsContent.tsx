@@ -70,8 +70,10 @@ export function SettingsContent({
     case "global-git":
       return (
         <div className="space-y-6">
-          <ScopedPreferences owner="application" section="git" />
           <GitEngineSettings />
+
+          <ScopedPreferences owner="application" section="git" />
+
           <SshAgentSettings />
           <FetchSettings />
           <HistorySettings />

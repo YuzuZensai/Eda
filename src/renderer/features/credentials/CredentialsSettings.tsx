@@ -208,11 +208,6 @@ export function CredentialsSettings() {
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div>
             <h2 className="text-sm font-medium">{t("credentialsSettings.sshAccess")}</h2>
-            <p className="mt-1 text-xs leading-relaxed text-text-secondary">
-              {t("credentialsSettings.chooseAKeyForToConnectToRemoteRepositories", {
-                name: identity.name,
-              })}
-            </p>
           </div>
           <div className="flex flex-wrap gap-2">
             <Button size="sm" onClick={importKey} busy={busy === "import"}>

@@ -3,16 +3,25 @@ import { t } from "@shared/i18n";
 import type { RepositorySummary } from "@shared/repository/repository";
 import { CloseIcon as X } from "../../components/ui/icons";
 import { useState } from "react";
-import { DialogActions, Button, Dialog, ErrorDialog } from "../../components/ui/index";
+import {
+  ActionsMenu,
+  type MenuAction,
+  DialogActions,
+  Button,
+  Dialog,
+  ErrorDialog,
+} from "../../components/ui/index";
 import { useAppStore } from "../../stores/app-store";
 import { useSessionStore } from "../../stores/session-store";
 
 export function RemoveRepositoryButton({
   repository,
+  menu,
   compact = false,
   disabled = false,
 }: {
   repository: RepositorySummary;
+  menu?: MenuAction[];
   compact?: boolean;
   disabled?: boolean;
 }) {
@@ -56,21 +65,38 @@ export function RemoveRepositoryButton({
     }
   };
 
+  const open = () => {
+    setProfileId(useAppStore.getState().activeIdentity?.id);
+    setConfirm(true);
+  };
+
   return (
     <>
-      <Button
-        disabled={disabled}
-        variant="quiet"
-        size={compact ? "icon-sm" : "sm"}
-        aria-label={t("removeRepositoryButton.removeFromProfile", { name: repository.name })}
-        title={t("removeRepositoryButton.dialogTitle")}
-        onClick={() => {
-          setProfileId(useAppStore.getState().activeIdentity?.id);
-          setConfirm(true);
-        }}
-      >
-        {compact ? <X size={14} aria-hidden="true" /> : t("removeRepositoryButton.openDialog")}
-      </Button>
+      {menu ? (
+        <ActionsMenu
+          label={t("repositoryHome.more", { name: repository.name })}
+          disabled={disabled}
+          items={[
+            ...menu,
+            {
+              label: t("removeRepositoryButton.removeFromProfile", { name: repository.name }),
+              onSelect: open,
+              danger: true,
+            },
+          ]}
+        />
+      ) : (
+        <Button
+          disabled={disabled}
+          variant="quiet"
+          size={compact ? "icon-sm" : "sm"}
+          aria-label={t("removeRepositoryButton.removeFromProfile", { name: repository.name })}
+          title={t("removeRepositoryButton.dialogTitle")}
+          onClick={open}
+        >
+          {compact ? <X size={14} aria-hidden="true" /> : t("removeRepositoryButton.openDialog")}
+        </Button>
+      )}
 
       {confirm && (
         <Dialog

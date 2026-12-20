@@ -123,7 +123,12 @@ export function Settings({
             >
               <header className="mb-6">
                 <h1 id={`heading-${selected}`} className="text-xl font-semibold tracking-tight">
-                  {activeSection.title}
+                  {selected === "credentials" && profile && (
+                    <span className="text-text-tertiary">{profile.name} / </span>
+                  )}
+                  {selected === "global-git"
+                    ? t("globalGitWarning.globalGitSettings")
+                    : activeSection.title}
                 </h1>
                 <p className="mt-2 text-sm text-text-tertiary">{activeSection.description}</p>
               </header>

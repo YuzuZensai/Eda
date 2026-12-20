@@ -168,40 +168,6 @@ export function RepositoryHome() {
                     icon={<Star size={15} fill={repository.favourite ? "currentColor" : "none"} />}
                   />
 
-                  <IconButton
-                    aria-label={t("repositoryHome.editRepository", { name: repository.name })}
-                    title={t("repositoryHome.repositorySettings")}
-                    onClick={() => {
-                      setEditing(repository);
-                      setAlias(repository.name);
-                    }}
-                    icon={<Pencil size={15} />}
-                  />
-
-                  <IconButton
-                    disabled={!repository.available}
-                    aria-label={t("repositoryHome.reveal", { name: repository.name })}
-                    title={t("repositoryHome.openFolder")}
-                    onClick={() =>
-                      void window.eda.repository.reveal(repository.id).then((result) => {
-                        if (!result.ok) setError(errorMessage(result.error));
-                      })
-                    }
-                    icon={<FolderOpen size={15} />}
-                  />
-
-                  <IconButton
-                    disabled={!repository.available}
-                    aria-label={t("repositoryHome.openInEditor", { name: repository.name })}
-                    title={t("repositoryHome.openInConfiguredEditor")}
-                    onClick={() =>
-                      void window.eda.repository.openEditor(repository.id).then((result) => {
-                        if (!result.ok) setError(errorMessage(result.error));
-                      })
-                    }
-                    icon={<SquareArrowOutUpRight size={15} />}
-                  />
-
                   {repository.available && (
                     <TextButton
                       aria-expanded={inspecting === repository.id}
@@ -213,7 +179,43 @@ export function RepositoryHome() {
                       {t("repositoryHome.status")}
                     </TextButton>
                   )}
-                  <RemoveRepositoryButton repository={repository} compact disabled={busy} />
+
+                  <RemoveRepositoryButton
+                    repository={repository}
+                    disabled={busy}
+                    menu={[
+                      {
+                        label: t("repositoryHome.editRepository", { name: repository.name }),
+                        icon: <Pencil size={15} />,
+                        onSelect: () => {
+                          setEditing(repository);
+                          setAlias(repository.name);
+                        },
+                      },
+                      ...(repository.available
+                        ? [
+                            {
+                              label: t("repositoryHome.reveal", { name: repository.name }),
+                              icon: <FolderOpen size={15} />,
+                              onSelect: () =>
+                                void window.eda.repository.reveal(repository.id).then((result) => {
+                                  if (!result.ok) setError(errorMessage(result.error));
+                                }),
+                            },
+                            {
+                              label: t("repositoryHome.openInEditor", { name: repository.name }),
+                              icon: <SquareArrowOutUpRight size={15} />,
+                              onSelect: () =>
+                                void window.eda.repository
+                                  .openEditor(repository.id)
+                                  .then((result) => {
+                                    if (!result.ok) setError(errorMessage(result.error));
+                                  }),
+                            },
+                          ]
+                        : []),
+                    ]}
+                  />
                 </div>
                 {inspecting === repository.id && repository.available && (
                   <RepositoryStatusDetails repositoryId={repository.id} />
