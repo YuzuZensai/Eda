@@ -12,6 +12,7 @@ import type {
 } from "@shared/integrations/remotes";
 import { HTTPS_HELPERS, type HttpsHelper } from "@shared/integrations/remotes";
 import { buildSshCommand, SSH_HOST_TRUST_OPTIONS } from "../execution/environment";
+import { mapGitReads } from "../execution/map-git-reads";
 import type { GitExecOptions, GitService } from "../git-service";
 import { assertAllowedRemoteUrl, assertValidRefName } from "../validation";
 
@@ -31,42 +32,48 @@ export function remoteName(name: string): void {
 export const remoteUrl = (value: string) =>
   assertAllowedRemoteUrl(value, t("operations.remoteOperation"));
 
+export function supportsFetch(urls: readonly string[]): boolean {
+  if (urls.length !== 1) return false;
+
+  try {
+    remoteUrl(urls[0]!);
+
+    return true;
+  } catch (error) {
+    if (error instanceof GitError && error.kind === "invalid-input") return false;
+
+    throw error;
+  }
+}
+
 export class GitRemotes {
   constructor(private readonly git: GitService) {}
 
-  async list(path: string): Promise<RemoteSummary[]> {
-    const { stdout } = await this.git.exec(["remote"], {
-      cwd: path,
-      operation: t("operations.listRemotes"),
-    });
-
-    const names = stdout.trim().split("\n").filter(Boolean);
+  async names(path: string, signal?: AbortSignal): Promise<string[]> {
+    const names = await this.git.remoteNames(path, signal);
 
     if (names.length > 100)
       throw remoteError(errorText("main.git.remotes.thisRepositoryHasMoreThan100RemotesManageIts"));
 
-    return Promise.all(
-      names.map(async (name) => {
-        remoteName(name);
+    for (const name of names) remoteName(name);
 
-        const fetchUrls = await this.urls(path, name, false);
-        const pushUrls = await this.urls(path, name, true);
-
-        return {
-          name,
-          fetchUrls: fetchUrls.map(redactDiagnostic),
-          pushUrls: pushUrls.map(redactDiagnostic),
-        };
-      }),
-    );
+    return names;
   }
 
-  async urls(path: string, name: string, push: boolean): Promise<string[]> {
+  async list(path: string): Promise<RemoteSummary[]> {
+    return mapGitReads(await this.names(path), async (name) => ({
+      name,
+      fetchUrls: (await this.urls(path, name, false)).map(redactDiagnostic),
+      pushUrls: (await this.urls(path, name, true)).map(redactDiagnostic),
+    }));
+  }
+
+  async urls(path: string, name: string, push: boolean, signal?: AbortSignal): Promise<string[]> {
     remoteName(name);
 
     const { stdout } = await this.git.exec(
       ["remote", "get-url", ...(push ? ["--push"] : []), "--all", name],
-      { cwd: path, operation: t("operations.readRemoteDestination") },
+      { cwd: path, operation: t("operations.readRemoteDestination"), ...(signal && { signal }) },
     );
 
     return stdout.trim().split("\n").filter(Boolean);

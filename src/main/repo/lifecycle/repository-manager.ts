@@ -8,6 +8,7 @@ import type { InitRepositoryOptions, RepositorySummary } from "@shared/repositor
 import { lstat, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { GitService } from "../../git/git-service";
+import { mapGitReads } from "../../git/execution/map-git-reads";
 import { assertValidRefName } from "../../git/validation";
 import type { IdentityManager } from "../../identity/identity-manager";
 import type { IdentityRepository } from "../../persistence/identity-repository";
@@ -30,22 +31,26 @@ export class RepositoryManager {
 
     const rows = this.memberships.list(active.id);
 
-    return Promise.all(
-      rows.map(async (row) => {
-        try {
-          return await this.summary(row, await this.git.isRepository(row.path));
-        } catch (error) {
-          if (error instanceof GitError && error.text.key === "repositoryFormat.unsupported")
-            return { ...toSummary(row), available: false, unavailableReason: error.message };
-          if (error instanceof GitError && error.kind === "not-a-repository")
-            return { ...toSummary(row), available: false };
-          throw error;
-        }
-      }),
-    );
+    return mapGitReads(rows, async (row) => {
+      try {
+        return await this.summary(row, await this.git.isRepository(row.path));
+      } catch (error) {
+        if (!(error instanceof GitError) || error.kind === "git-not-found") throw error;
+
+        return {
+          ...toSummary(row),
+          available: false,
+          ...(error.kind !== "not-a-repository" && { unavailableReason: error.message }),
+        };
+      }
+    });
   }
 
-  async open(path: string, captured?: Identity): Promise<RepositorySummary> {
+  async open(
+    path: string,
+    captured?: Identity,
+    beforeRegister?: (root: string) => Promise<void>,
+  ): Promise<RepositorySummary> {
     const active = captured ?? this.requireActiveIdentity(t("operations.openRepository"));
     const entry = await lstat(path).catch(() => null);
 
@@ -65,6 +70,8 @@ export class RepositoryManager {
     }
 
     const root = await this.git.resolveRepositoryRoot(path);
+
+    await beforeRegister?.(root);
 
     return this.register(root, active);
   }
@@ -228,6 +235,16 @@ export class RepositoryManager {
 
   assertCurrentRepository(expected: Pick<RepositorySummary, "id" | "path" | "identityId">) {
     assertRepositoryContext(this, expected);
+  }
+
+  assertRegisteredRepository(expected: Pick<RepositorySummary, "id" | "path" | "identityId">) {
+    // Queued writes stay with their original profile across profile switches.
+    if (this.memberships.find(expected.id, expected.identityId)?.path !== expected.path)
+      throw new GitError({
+        kind: "invalid-input",
+        operation: t("operations.writeRepository"),
+        message: errorText("main.repositoryManager.theRepositoryChangedRefreshAndTryAgain"),
+      });
   }
 
   resolveActiveRepository(id: string): { id: string; identityId: string; path: string } {

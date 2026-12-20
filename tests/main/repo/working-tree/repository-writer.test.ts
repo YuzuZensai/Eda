@@ -5,6 +5,8 @@ import { IdentityManager } from "@main/identity/identity-manager";
 import { openInMemoryDatabase } from "@main/persistence/database";
 import { ContentRecoveryRepository } from "@main/persistence/content-recovery-repository";
 import { IdentityRepository } from "@main/persistence/identity-repository";
+import { RepositoryMemberships } from "@main/persistence/repository-memberships";
+import { RepositoryManager } from "@main/repo/lifecycle/repository-manager";
 import { SettingsRepository } from "@main/persistence/settings-repository";
 import { repositories as repositoryTable } from "@main/persistence/schema";
 import { displayedSource, createTempRepo, type TempRepo } from "../../../helpers/temp-repo";
@@ -53,14 +55,8 @@ async function setup(options: { gitName?: string; gitEmail?: string } = {}) {
     .run();
   const settings = new SettingsRepository(db);
   const manager = new IdentityManager(identities, repo.git, settings);
-  const paths = new Map([["r1", repo.path]]);
-  const repositories = {
-    resolveActiveRepository: (id: string) => ({
-      id,
-      identityId: identity.id,
-      path: paths.get(id)!,
-    }),
-  } as never;
+  const memberships = new RepositoryMemberships(db);
+  const repositories = new RepositoryManager(memberships, repo.git, manager, identities);
 
   const writer = new RepositoryWriter(
     repo.git,
@@ -71,16 +67,18 @@ async function setup(options: { gitName?: string; gitEmail?: string } = {}) {
     new DiscardService(repo.git, new ContentRecoveryRepository(db)),
   );
 
-  return { repo, writer, identities, identity, paths, settings, manager };
+  return { repo, writer, identities, identity, memberships, settings, manager };
 }
 
 describe("staging and committing through the writer", () => {
-  it.each(["listBranches", "listTags", "previewCommit"] as const)(
+  it.each(["listBranches", "listTags", "previewCommit", "flowState"] as const)(
     "drops %s results after relocation",
     async (method) => {
-      const { writer, paths, repo } = await setup();
+      const { writer, memberships, repo } = await setup();
+
       const pending = writer[method]("r1");
-      paths.set("r1", join(repo.home, "relocated"));
+      memberships.relocate("r1", join(repo.home, "relocated"), "moved");
+
       await expect(pending).rejects.toMatchObject({
         code: "main.repositoryManager.theRepositoryChangedRefreshAndTryAgain",
       });
@@ -88,7 +86,8 @@ describe("staging and committing through the writer", () => {
   );
 
   it("drops working-tree previews and ignore inspection after relocation", async () => {
-    const { writer, paths, repo } = await setup();
+    const { writer, memberships, repo } = await setup();
+
     await repo.writeFile("a.txt", "changed\n");
     const selection = {
       sourceDigest: await displayedSource(repo, "a.txt", "unstaged"),
@@ -103,13 +102,31 @@ describe("staging and committing through the writer", () => {
       writer.previewPartial(selection),
       writer.inspectIgnore("r1", "a.txt", "path"),
     ];
-    paths.set("r1", join(repo.home, "relocated"));
+
+    memberships.relocate("r1", join(repo.home, "relocated"), "moved");
+
     const results = await Promise.allSettled(previews);
     for (const result of results)
       expect(result).toMatchObject({
         status: "rejected",
         reason: { code: "main.repositoryManager.theRepositoryChangedRefreshAndTryAgain" },
       });
+  });
+
+  it.each(["move", "remove"])("rejects queued writes after a repository %s", async (action) => {
+    const { repo, writer, memberships, identity } = await setup();
+    await repo.writeFile("a.txt", "changed");
+
+    const pending = writer.stage("r1", ["a.txt"]);
+
+    if (action === "remove") memberships.remove("r1", identity.id);
+    else memberships.relocate("r1", join(repo.home, "relocated"), "moved");
+
+    await expect(pending).rejects.toMatchObject({
+      code: "main.repositoryManager.theRepositoryChangedRefreshAndTryAgain",
+    });
+
+    expect(await repo.run(["diff", "--cached", "--name-only"])).toBe("");
   });
 
   it("previews Gitflow release merges and tag, resumes a conflicted finish and respects branch retention", async () => {
@@ -613,11 +630,10 @@ describe("per-repository write serialization", () => {
   });
 
   it("coordinates shared refs while preserving independent indexes across linked worktrees", async () => {
-    const { repo, writer, paths } = await setup();
+    const { repo, writer } = await setup();
     const linked = join(repo.home, "linked");
 
     await repo.run(["worktree", "add", "-b", "linked", linked]);
-    paths.set("r2", linked);
     await writeFile(join(linked, "linked.txt"), "linked content");
 
     await Promise.all([
@@ -753,11 +769,10 @@ describe("removing local commit configuration", () => {
   });
 
   it("removes the shared local keys from a linked worktree while retaining its worktree overrides", async () => {
-    const { repo, writer, paths } = await setup();
+    const { repo, writer } = await setup();
     const linked = join(repo.home, "linked");
 
     await repo.run(["worktree", "add", "--detach", linked]);
-    paths.set("r2", linked);
     await repo.run(["config", "extensions.worktreeConfig", "true"]);
     await writer.applyProfile("r1");
     await repo.run(["config", "--worktree", "user.email", "worktree@example.com"], linked);

@@ -5,7 +5,8 @@ import type { GitHosts } from "../../providers/git-hosts";
 import { isFullObjectId } from "@shared/repository/object-id";
 import { errorText } from "@shared/error-codes";
 import { errorMessage, GitError } from "@shared/errors";
-import { t, type MessageKey } from "@shared/i18n";
+import { t } from "@shared/i18n";
+import type { FetchHistory } from "@shared/integrations/background-fetch";
 import type { Identity } from "@shared/identity/identity";
 import { isGitHubHttps } from "@shared/integrations/github";
 import type {
@@ -26,11 +27,13 @@ import { lstat, mkdir, realpath } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { basename, isAbsolute, join } from "node:path";
 import type { GitService } from "../../git/git-service";
+import { mapGitReads } from "../../git/execution/map-git-reads";
 import {
   GitRemotes,
   remoteError,
   remoteName,
   remoteUrl,
+  supportsFetch,
   transportOptions,
 } from "../../git/operations/remotes";
 import {
@@ -49,6 +52,8 @@ import type { GitHubAuth } from "../../providers/github-auth";
 import { PreviewStore } from "../preview-store";
 import type { RepositoryManager } from "../lifecycle/repository-manager";
 import type { RepositoryWriter } from "../working-tree/repository-writer";
+
+type FetchOptions = FetchRequest & { stillDue?: (history: FetchHistory | null) => boolean };
 
 interface PreparedPush {
   preview: PushPreview;
@@ -214,13 +219,17 @@ export class RemoteService {
       });
   }
 
-  fetchStates(id: string) {
+  fetchStates(id: string, signal?: AbortSignal) {
     return readActiveRepository(this.repositories, id, async (path, identityId) =>
-      (await this.remotes.list(path)).map((remote) => ({
-        name: remote.name,
-        supported: remote.fetchUrls.length === 1,
-        history: this.fetchHistory.read(identityId, id, remote.name, remote.fetchUrls[0] ?? ""),
-      })),
+      mapGitReads(await this.remotes.names(path, signal), async (name) => {
+        const urls = await this.remotes.urls(path, name, false, signal);
+
+        return {
+          name,
+          supported: supportsFetch(urls),
+          history: this.fetchHistory.read(identityId, id, name, urls[0] ?? ""),
+        };
+      }),
     );
   }
 
@@ -252,14 +261,14 @@ export class RemoteService {
     );
   }
 
-  fetch(
-    request: FetchRequest,
-    kind = t("main.remoteService.fetchRemotes"),
-    kindKey: MessageKey = "main.remoteService.fetchRemotes",
-  ): Promise<string> {
+  fetch(request: FetchOptions): Promise<string> {
+    const kindKey = request.stillDue
+      ? "main.backgroundFetchService.backgroundFetch"
+      : "main.remoteService.fetchRemotes";
+
     return this.writer.remoteOperation(
       request.repositoryId,
-      kind,
+      t(kindKey),
       (path, identity) => this.fetchInPlace(path, identity, request),
       kindKey,
     );
@@ -269,7 +278,7 @@ export class RemoteService {
   async fetchInPlace(
     path: string,
     identity: Identity,
-    request: FetchRequest,
+    request: FetchOptions,
     refspec?: string,
   ): Promise<string> {
     if (request.tag !== undefined) {
@@ -297,10 +306,7 @@ export class RemoteService {
     if (request.tag) tagOptions.push("--no-tags");
     else if (request.tags) tagOptions.push("--tags");
 
-    const names =
-      request.remote === null
-        ? (await this.remotes.list(path)).map((remote) => remote.name)
-        : [request.remote];
+    const names = request.remote === null ? await this.remotes.names(path) : [request.remote];
 
     if (!names.length) throw remoteError(errorText("main.remoteService.addARemoteBeforeFetching"));
 
@@ -308,6 +314,22 @@ export class RemoteService {
 
     for (const name of names) {
       const url = await this.remotes.destination(path, name, request.tag !== undefined);
+
+      if (
+        request.stillDue &&
+        !request.stillDue(this.fetchHistory.read(identity.id, request.repositoryId, name, url))
+      )
+        return "";
+
+      const recordFetch = (error: string | null) => {
+        if (request.tag) return;
+
+        try {
+          this.fetchHistory.record(identity.id, request.repositoryId, name, url, Date.now(), error);
+        } catch {
+          console.error("Could not save fetch history.");
+        }
+      };
 
       this.operations.progress(
         t("main.remoteService.fetching", {
@@ -331,7 +353,7 @@ export class RemoteService {
       try {
         const credentials = await this.resolveCredentials(identity.id, url, request.credentials);
 
-        const result = await this.git.exec(
+        await this.git.exec(
           [
             "fetch",
             "--upload-pack=git-upload-pack",
@@ -358,25 +380,15 @@ export class RemoteService {
         this.operations.progress(
           t("main.remoteService.completed", {
             name: name,
-            value2: result.stderr || t("main.remoteService.remoteTrackingBranchesAreUpToDate"),
+            value2: t("main.remoteService.remoteTrackingBranchesAreUpToDate"),
           }),
         );
 
         completed.push(name);
-        if (!request.tag)
-          this.fetchHistory.record(identity.id, request.repositoryId, name, url, Date.now(), null);
+        recordFetch(null);
       } catch (error) {
         const failure = this.githubFailure(error, url, !!request.credentials);
-
-        if (!request.tag)
-          this.fetchHistory.record(
-            identity.id,
-            request.repositoryId,
-            name,
-            url,
-            Date.now(),
-            errorMessage(failure, errorText("main.remoteService.fetchFailed")),
-          );
+        recordFetch(errorMessage(failure, errorText("main.remoteService.fetchFailed")));
 
         throw failure;
       }
@@ -822,30 +834,38 @@ export class RemoteService {
             );
 
             await this.git.trust?.rememberCreated(destination);
-            const repository = await this.repositories.open(destination, captured);
-            this.operations.attachRepository(repository.id);
-            if (this.git.trust || request.blobless) {
-              const policy = await this.git.trust?.checked(destination);
-              const options = { cwd: destination, operation: t("operations.cloneRepository") };
-              const head = await this.git.exec(["rev-parse", "--verify", "HEAD"], {
-                ...options,
-                allowedExitCodes: [0, 128],
-              });
-              if (head.exitCode === 0 && !policy?.execution?.blocksWrites) {
-                if (request.blobless)
-                  await this.fetchCheckoutBlobs(
-                    destination,
-                    request.sparseDirectories,
-                    request.url,
-                    authenticatedTransport,
-                  );
-                if (request.sparseDirectories)
-                  await setSparseCheckout(this.git, destination, request.sparseDirectories);
-                await this.git.exec(["read-tree", "-m", "-u", "HEAD"], options);
+
+            const repository = await this.repositories.open(destination, captured, async (root) => {
+              if (this.git.trust || request.blobless) {
+                const policy = await this.git.trust?.checked(root, this.operations.signal);
+                const options = { cwd: root, operation: t("operations.cloneRepository") };
+
+                const head = await this.git.exec(["rev-parse", "--verify", "HEAD"], {
+                  ...options,
+                  allowedExitCodes: [0, 128],
+                });
+
+                if (head.exitCode === 0 && !policy?.execution?.blocksWrites) {
+                  if (request.blobless)
+                    await this.fetchCheckoutBlobs(
+                      root,
+                      request.sparseDirectories,
+                      request.url,
+                      authenticatedTransport,
+                    );
+
+                  if (request.sparseDirectories)
+                    await setSparseCheckout(this.git, root, request.sparseDirectories);
+
+                  await this.git.exec(["read-tree", "-m", "-u", "HEAD"], options);
+                }
+              } else if (request.sparseDirectories?.length) {
+                await setSparseCheckout(this.git, root, request.sparseDirectories);
               }
-            } else if (request.sparseDirectories?.length) {
-              await setSparseCheckout(this.git, destination, request.sparseDirectories);
-            }
+            });
+
+            this.operations.attachRepository(repository.id);
+
             return repository;
           } catch (error) {
             this.operations.progress(
@@ -857,7 +877,7 @@ export class RemoteService {
 
             throw error;
           }
-        }),
+        }, this.operations.signal),
       undefined,
       "operationTitles.cloneRepository",
     );

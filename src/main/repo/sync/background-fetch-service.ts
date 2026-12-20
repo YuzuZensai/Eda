@@ -16,7 +16,7 @@ export interface FetchConditions {
 export class BackgroundFetchService {
   private timer: ReturnType<typeof setInterval> | undefined;
   private pending: Promise<void> | null = null;
-  private stopping = false;
+  private controller = new AbortController();
   private fetching: { profileId: string; repositoryId: string } | null = null;
 
   constructor(
@@ -32,7 +32,9 @@ export class BackgroundFetchService {
 
   start(): void {
     if (this.timer) return;
-    this.stopping = false;
+
+    if (this.controller.signal.aborted) this.controller = new AbortController();
+
     this.timer = setInterval(() => {
       void this.tick();
     }, 15_000);
@@ -40,7 +42,7 @@ export class BackgroundFetchService {
   }
 
   stop(): Promise<void> {
-    this.stopping = true;
+    this.controller.abort();
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     if (this.fetching)
@@ -117,8 +119,9 @@ export class BackgroundFetchService {
 
   tick(): Promise<void> {
     if (this.pending) return this.pending;
-    if (this.stopping) return Promise.resolve();
-    this.pending = this.run()
+    if (this.controller.signal.aborted) return Promise.resolve();
+
+    this.pending = this.run(this.controller.signal)
       .catch(reportUnexpectedFailure)
       .finally(() => {
         this.pending = null;
@@ -126,13 +129,14 @@ export class BackgroundFetchService {
     return this.pending;
   }
 
-  private async run(): Promise<void> {
+  private async run(signal: AbortSignal): Promise<void> {
     if (this.paused()) return;
     const profile = this.identity.getActive();
 
     if (!profile) return;
 
-    const isCurrent = () => !this.stopping && this.identity.getActive()?.id === profile.id;
+    const isCurrent = () => !signal.aborted && this.identity.getActive()?.id === profile.id;
+
     const reportFailure = (error: unknown) => {
       if (isCurrent()) reportUnexpectedFailure(error);
     };
@@ -143,7 +147,9 @@ export class BackgroundFetchService {
         if (this.paused()) return;
         if (!this.interval(repositoryId)) continue;
 
-        for (const remote of await this.remotes.fetchStates(repositoryId)) {
+        const inspection = AbortSignal.any([signal, AbortSignal.timeout(10_000)]);
+
+        for (const remote of await this.remotes.fetchStates(repositoryId, inspection)) {
           if (!isCurrent() || this.paused()) return;
           if (!remote.supported) continue;
 
@@ -155,11 +161,20 @@ export class BackgroundFetchService {
           this.fetching = { profileId: profile.id, repositoryId };
 
           try {
-            await this.remotes.fetch(
-              this.fetchRequest(profile.id, repositoryId, remote.name),
-              t("main.backgroundFetchService.backgroundFetch"),
-              "main.backgroundFetchService.backgroundFetch",
-            );
+            const result = await this.remotes.fetch({
+              ...this.fetchRequest(profile.id, repositoryId, remote.name),
+              stillDue: (history) => {
+                if (!isCurrent() || this.paused()) return false;
+                if (!this.sessions.openRepositoryIds(profile.id).includes(repositoryId))
+                  return false;
+
+                const due = this.due(history, this.interval(repositoryId));
+
+                return due !== null && due <= this.now();
+              },
+            });
+
+            if (!result) continue;
           } catch (error) {
             reportFailure(error);
           } finally {

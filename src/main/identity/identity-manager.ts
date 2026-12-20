@@ -27,7 +27,7 @@ export interface OperationIdentity {
 }
 
 export class IdentityManager {
-  private queue: Promise<unknown> = Promise.resolve();
+  private queue: Promise<void> = Promise.resolve();
 
   private listeners = new Set<(identity: Identity | null) => void>();
 
@@ -76,10 +76,26 @@ export class IdentityManager {
     };
   }
 
-  serialize<T>(work: () => Promise<T>): Promise<T> {
-    const result = this.queue.then(work, work);
-    this.queue = result.catch(() => undefined);
-    return result;
+  serialize<T>(work: () => Promise<T>, signal?: AbortSignal): Promise<T> {
+    return new Promise<T>((resolve, reject) => {
+      const cancel = () => reject(signal?.reason);
+
+      if (signal?.aborted) return cancel();
+
+      signal?.addEventListener("abort", cancel, { once: true });
+
+      this.queue = this.queue.then(async () => {
+        // Running work must finish cleanup before releasing the lock.
+        signal?.removeEventListener("abort", cancel);
+        if (signal?.aborted) return;
+
+        try {
+          resolve(await work());
+        } catch (error) {
+          reject(error);
+        }
+      });
+    });
   }
 
   async setActive(id: string): Promise<IdentitySwitchReport> {

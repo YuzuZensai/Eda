@@ -116,8 +116,9 @@ export class RepositoryWriter {
   }
 
   flowState(id: string) {
-    const repo = this.repositories.resolveActiveRepository(id);
-    return readFlow(this.git, repo.path, repo.identityId);
+    return readActiveRepository(this.repositories, id, (root, identityId) =>
+      readFlow(this.git, root, identityId),
+    );
   }
   gitflow(id: string, action: FlowAction) {
     return this.remoteOperation(id, t("flow.title"), (cwd, identity) =>
@@ -676,7 +677,9 @@ export class RepositoryWriter {
     needsWriteAccess = true,
     kindKey?: MessageKey,
   ): Promise<T> {
-    const { path, identityId } = this.repositories.resolveActiveRepository(repositoryId);
+    const repository = this.repositories.resolveActiveRepository(repositoryId);
+    const { path, identityId } = repository;
+
     const execute = () =>
       this.identity.serialize(async () => {
         if (!this.identities.findById(identityId))
@@ -687,6 +690,8 @@ export class RepositoryWriter {
               "main.repositoryWriter.theOriginatingProfileWasDeletedBeforeThisOperationCouldStart",
             ),
           });
+
+        this.repositories.assertRegisteredRepository(repository);
 
         const commonDirectory = await repositoryCommonDirectory(this.git, path);
 
@@ -704,9 +709,12 @@ export class RepositoryWriter {
               }),
             });
 
+          this.operations?.signal?.throwIfAborted();
+          this.repositories.assertRegisteredRepository(repository);
+
           return work(path);
         });
-      });
+      }, this.operations?.signal);
 
     return this.operations
       ? this.operations.run(

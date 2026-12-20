@@ -2,7 +2,9 @@ import { RepositoryMemberships } from "@main/persistence/repository-memberships"
 import { rm, mkdir, readFile, realpath, writeFile } from "node:fs/promises";
 import { normalize, join } from "node:path";
 import { eq } from "drizzle-orm";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { GitError } from "@shared/errors";
+import { errorText } from "@shared/error-codes";
 import { openInMemoryDatabase } from "@main/persistence/database";
 import type { IdentityDraft } from "@shared/identity/identity";
 import { IdentityManager } from "@main/identity/identity-manager";
@@ -359,6 +361,49 @@ describe("RepositoryManager", () => {
     await expect(ctx.repositories.open(ctx.repo.home)).rejects.toMatchObject({
       kind: "not-a-repository",
     });
+  });
+
+  it("bounds simultaneous repository probes and isolates a timeout to its own entry", async () => {
+    const ctx = await setup();
+    repo = ctx.repo;
+
+    const work = ctx.identities.create(draft("Work", "dev@work.example"));
+    ctx.identities.setActiveId(work.id);
+
+    const memberships = new RepositoryMemberships(ctx.db);
+    for (let i = 0; i < 12; i++) memberships.register(join(repo.home, String(i)), work.id);
+
+    const rows = memberships.list(work.id);
+    const slow = rows[3]!;
+
+    let active = 0;
+    let peak = 0;
+
+    vi.spyOn(repo.git, "isRepository").mockImplementation(async (path) => {
+      peak = Math.max(peak, ++active);
+
+      await Promise.resolve();
+      active--;
+
+      if (path === slow.path)
+        throw new GitError({
+          kind: "timed-out",
+          operation: "probe",
+          message: errorText("main.git.gitService.timedOut", { operation: "probe" }),
+        });
+
+      return true;
+    });
+
+    const result = await ctx.repositories.listForActiveIdentity();
+
+    expect(peak).toBeLessThanOrEqual(4);
+    expect(result.map((entry) => entry.id)).toEqual(rows.map((row) => row.id));
+    expect(result.filter((entry) => !entry.available)).toEqual([
+      expect.objectContaining({ id: slow.id, unavailableReason: "Git timed out during probe." }),
+    ]);
+
+    ctx.db.close();
   });
 
   it("reports a deleted folder as unavailable instead of failing the list", async () => {

@@ -349,6 +349,32 @@ it("clones a selected branch at a shallow boundary and deepens it through the no
   expect(() => service.clone({ ...request, since: "2025-01-01", depth: 2 })).toThrow();
 });
 
+it("preserves a failed clone for recovery without registering an incomplete checkout", async () => {
+  const { service, source, server, profile, repositories, client } = await setup();
+  const original = source.git.exec.bind(source.git);
+
+  vi.spyOn(source.git, "exec").mockImplementation(async (args, options) => {
+    if (args[0] === "read-tree") throw new Error("checkout failed");
+
+    return original(args, options);
+  });
+
+  await expect(
+    service.clone({
+      profileId: profile.id,
+      url: server.path,
+      parent: source.home,
+      name: "incomplete",
+      blobless: true,
+    }),
+  ).rejects.toThrow("checkout failed");
+
+  expect(await source.run(["rev-parse", "HEAD"], join(source.home, "incomplete"))).toBe(
+    await source.run(["rev-parse", "HEAD"]),
+  );
+  expect((await repositories.listForActiveIdentity()).map(({ id }) => id)).toEqual([client.id]);
+});
+
 it("links completed clone activity to the registered repository", async () => {
   const { client, profile, operations } = await setup();
   expect(operations.list(profile.id)).toContainEqual(
@@ -453,6 +479,150 @@ it.each(["disable", "postpone", "close"] as const)(
     expect(fetch).not.toHaveBeenCalled();
   },
 );
+
+async function scheduledFixture() {
+  const fixture = await setup();
+  const { service, client, profile, identity, repositories, db } = fixture;
+
+  const sessions = new ProfileSessionRepository(db);
+  sessions.change(profile.id, "main", {
+    kind: "tabs",
+    tabs: [client.id],
+    selectedRepositoryId: client.id,
+  });
+
+  const changed = vi.fn();
+  const scheduler = new BackgroundFetchService(
+    identity,
+    sessions,
+    new SettingsRepository(db),
+    repositories,
+    service,
+    () => ({ online: true, suspended: false }),
+    changed,
+  );
+
+  scheduler.configure(client.id, 5);
+
+  return { ...fixture, scheduler, sessions, changed };
+}
+
+it("stops a pending background Git inspection when shutting down", async () => {
+  const { source, scheduler } = await scheduledFixture();
+
+  const gate = deferred<void>();
+  const started = deferred<AbortSignal | undefined>();
+  const exec = source.git.exec.bind(source.git);
+
+  vi.spyOn(source.git, "exec").mockImplementationOnce(async (args, options) => {
+    started.resolve(options.signal);
+    await gate.promise;
+    return exec(args, options);
+  });
+
+  const tick = scheduler.tick();
+  const signal = await started.promise;
+  const stopping = scheduler.stop();
+
+  try {
+    expect(signal?.aborted).toBe(true);
+  } finally {
+    gate.resolve();
+    await Promise.all([tick, stopping]);
+  }
+});
+
+it.each(["disable", "close", "fetched"] as const)(
+  "rechecks a scheduled fetch after waiting for the writer lock (%s)",
+  async (action) => {
+    const { service, client, profile, db, scheduler, identity, sessions, server, changed } =
+      await scheduledFixture();
+
+    const gate = deferred<void>();
+    const blocked = identity.serialize(() => gate.promise);
+    const queued = vi.spyOn(service, "fetch");
+
+    const tick = scheduler.tick();
+    const history = new FetchHistoryRepository(db);
+
+    try {
+      await vi.waitFor(() => expect(queued).toHaveBeenCalledOnce(), { timeout: 5000 });
+
+      if (action === "disable") scheduler.configure(client.id, 0);
+      else if (action === "close")
+        sessions.change(profile.id, "main", { kind: "tabs", tabs: [], selectedRepositoryId: null });
+      else history.record(profile.id, client.id, "origin", server.path, Date.now() - 5000, null);
+
+      const before = history.read(profile.id, client.id, "origin", server.path);
+      gate.resolve();
+      await tick;
+
+      expect((await service.fetchStates(client.id))[0]?.history).toEqual(before);
+      expect(changed).not.toHaveBeenCalled();
+    } finally {
+      gate.resolve();
+      await blocked;
+      await scheduler.stop();
+    }
+  },
+);
+
+it("does not schedule unsupported single-URL remotes", async () => {
+  const { scheduler, service, client, run } = await scheduledFixture();
+
+  await run(["remote", "set-url", "origin", "git://example.test/project"]);
+  const fetch = vi.spyOn(service, "fetch").mockResolvedValue("");
+
+  await scheduler.tick();
+
+  expect(fetch).not.toHaveBeenCalled();
+  expect((await scheduler.inspect(client.id)).remotes[0]?.nextFetch).toBeNull();
+});
+
+it("honors fetch intervals and retry backoff for SSH URLs without exposing their usernames", async () => {
+  const { service, client, profile, identity, repositories, db, run } = await setup();
+
+  const url = "ssh://work-user@example.test/team/project.git";
+  await run(["remote", "set-url", "origin", url]);
+
+  const sessions = new ProfileSessionRepository(db);
+  sessions.change(profile.id, "main", {
+    kind: "tabs",
+    tabs: [client.id],
+    selectedRepositoryId: client.id,
+  });
+
+  const scheduler = new BackgroundFetchService(
+    identity,
+    sessions,
+    new SettingsRepository(db),
+    repositories,
+    service,
+    () => ({ online: true, suspended: false }),
+    vi.fn(),
+    () => 1_015_000,
+  );
+
+  scheduler.configure(client.id, 5);
+
+  const history = new FetchHistoryRepository(db);
+  const fetch = vi.spyOn(service, "fetch").mockResolvedValue("");
+
+  history.record(profile.id, client.id, "origin", url, 1_000_000, null);
+  await scheduler.tick();
+  expect(fetch).not.toHaveBeenCalled();
+
+  history.record(profile.id, client.id, "origin", url, 1_010_000, "Offline");
+  await scheduler.tick();
+  expect(fetch).not.toHaveBeenCalled();
+  expect((await scheduler.inspect(client.id)).remotes[0]?.nextFetch).toBe(1_070_000);
+  expect(JSON.stringify(await service.inspect(client.id))).not.toContain("work-user");
+
+  await run(["remote", "set-url", "origin", url.replace("work-user", "other-user")]);
+  await scheduler.tick();
+
+  expect(fetch).toHaveBeenCalledOnce();
+});
 
 it("schedules only open repositories, pauses when offline or suspended, backs off failures and refreshes refs without changing local work", async () => {
   const { service, source, server, client, run, profile, identity, repositories, db, identities } =
@@ -719,6 +889,62 @@ it("rejects pulling a deleted upstream instead of merging its stale tracking ref
     pull.prepare({ repositoryId: client.id, strategy: "ff-only" }),
   ).rejects.toMatchObject({ rawStderr: expect.stringContaining("couldn't find remote ref") });
   expect(await run(["rev-parse", "HEAD"])).toBe(head);
+});
+
+it("preserves the Git result when saving fetch history fails", async () => {
+  const { service, client, source, run } = await setup();
+  const request = { repositoryId: client.id, remote: "origin", prune: false, tags: false };
+
+  await source.run(["push", "origin", "main:added"]);
+
+  const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
+  const save = vi.spyOn(FetchHistoryRepository.prototype, "record").mockImplementation(() => {
+    throw new Error("private database path");
+  });
+
+  try {
+    await expect(service.fetch(request)).resolves.toBeTruthy();
+    expect(await run(["rev-parse", "origin/added"])).toBe(await source.run(["rev-parse", "HEAD"]));
+
+    await run(["remote", "set-url", "origin", join(source.home, "missing.git")]);
+    await expect(service.fetch(request)).rejects.toBeInstanceOf(GitError);
+
+    expect(log).toHaveBeenCalled();
+    expect(JSON.stringify(log.mock.calls)).not.toContain("private database path");
+  } finally {
+    log.mockRestore();
+    save.mockRestore();
+  }
+});
+
+it("cancels a queued fetch immediately and never runs it when the profile lock is released", async () => {
+  const { service, client, profile, identity, operations } = await setup();
+
+  const gate = deferred<void>();
+  const blocked = identity.serialize(() => gate.promise);
+
+  const fetch = service.fetch({
+    repositoryId: client.id,
+    remote: "origin",
+    prune: false,
+    tags: false,
+  });
+
+  const outcome = Promise.allSettled([fetch]);
+  const queued = operations.list(profile.id).find((record) => record.state === "queued")!;
+
+  try {
+    operations.cancel(profile.id, queued.id);
+
+    await vi.waitFor(() => expect(operations.busy).toBe(false));
+  } finally {
+    gate.resolve();
+    await blocked;
+    await identity.serialize(async () => undefined);
+  }
+
+  expect(await outcome).toMatchObject([{ status: "rejected", reason: { kind: "cancelled" } }]);
+  expect((await service.fetchStates(client.id))[0]?.history).toBeNull();
 });
 
 it("cancels a scheduled fetch outside the activity page, without cancelling unrelated live work", async () => {

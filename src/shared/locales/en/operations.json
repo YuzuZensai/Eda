@@ -116,7 +116,6 @@
   "operations.interactiveRebase": "interactive rebase",
   "operations.listBranches": "list branches",
   "operations.listIgnoredFiles": "list ignored files",
-  "operations.listRemotes": "list remotes",
   "operations.listStashes": "list stashes",
   "operations.listTags": "list tags",
   "operations.loadHistory": "load history",

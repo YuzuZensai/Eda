@@ -15,6 +15,7 @@ import {
 import { assertValidRefName } from "../validation";
 import type { GitService } from "../git-service";
 import { withLocalConfiguration } from "../configuration/local-configuration";
+import { parseConfigEntry } from "../parsers/config-entry";
 import { readWorkflowState } from "./workflow-state";
 
 const keys = {
@@ -44,20 +45,39 @@ function validateConfig(c: FlowConfig) {
     throw invalid();
 }
 export async function readFlow(
-  git: Pick<GitService, "readConfig">,
+  git: Pick<GitService, "execFields">,
   cwd: string,
   profile: string,
 ): Promise<FlowState> {
-  const values = Object.fromEntries(
-    await Promise.all(
-      Object.entries(keys).map(async ([key, part]) => [
-        key,
-        await git.readConfig("gitflow." + part, { cwd, scope: "local" }),
-      ]),
-    ),
+  const key = await pendingKey(cwd, profile);
+  const names = [...Object.values(keys).map((part) => "gitflow." + part), key];
+  const pattern = "^(" + names.map((name) => name.replaceAll(".", "\\.")).join("|") + ")$";
+
+  const fields = await git.execFields(
+    ["config", "--local", "--null", "--get-regexp", "--", pattern],
+    {
+      cwd,
+      operation: t("flow.title"),
+      allowedExitCodes: [0, 1],
+    },
   );
-  const raw = await git.readConfig(await pendingKey(cwd, profile), { cwd, scope: "local" });
-  const pending: unknown = raw ? JSON.parse(raw) : null;
+
+  const entries = new Map(fields.map((field) => parseConfigEntry(field, "")));
+  const values = Object.fromEntries(
+    Object.entries(keys).map(([name, part]) => [name, entries.get("gitflow." + part)]),
+  );
+
+  const raw = entries.get(key);
+  let pending: unknown = null;
+
+  if (raw !== undefined) {
+    try {
+      pending = JSON.parse(raw);
+    } catch {
+      throw invalid();
+    }
+  }
+
   if (pending !== null && !isFlowPlan(pending)) throw invalid();
   return { config: isFlowConfig(values) ? values : null, pending };
 }
