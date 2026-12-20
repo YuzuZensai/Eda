@@ -673,6 +673,10 @@ try {
   await page.screenshot({ path: resolve("screenshots/diff-collapsed.png") });
 
   const findInDiff = page.getByRole("searchbox", { name: "Find in diff" });
+
+  await expect(findInDiff).toHaveCount(0);
+
+  await page.getByRole("button", { name: "Find", exact: true }).click();
   await findInDiff.fill("PREVIEW LINE 1500");
   await page.getByRole("button", { name: "Next match" }).click();
   const match = page
@@ -717,6 +721,8 @@ try {
   });
 
   await verifyCopy(page);
+
+  await page.getByRole("button", { name: "View options", exact: true }).click();
   await page.getByRole("button", { name: "Side by side", exact: true }).click();
   await page.locator("[data-virtual-list] .grid-cols-2").first().waitFor();
   await verifyCopy(page);
@@ -831,6 +837,10 @@ try {
   await expect.poll(() => readFile(patchPath, "utf8").catch(() => "")).toContain("working change");
   git("apply", "--check", "--reverse", patchPath);
   const wrap = page.getByRole("checkbox", { name: "Wrap long lines" });
+
+  if (!(await wrap.isVisible()))
+    await page.getByRole("button", { name: "View options", exact: true }).click();
+
   await wrap.check();
   const longLine = page
     .locator("[data-row-index] [data-diff-text]")

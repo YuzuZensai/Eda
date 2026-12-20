@@ -144,6 +144,8 @@ try {
   await heading("Pick a changed file");
   await frame.getByText("README.md", { exact: true }).click();
   await heading("Read the change");
+
+  await frame.getByRole("button", { name: "View options", exact: true }).click();
   await frame.getByRole("button", { name: "Side by side", exact: true }).click();
   await frame
     .getByRole("button", { name: "Side by side", exact: true })

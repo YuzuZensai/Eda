@@ -412,6 +412,7 @@ export class DiscardService {
       token,
       paths,
       bytes,
+      deletedPaths: files.filter((file) => !file.tracked).map((file) => file.path),
       tracked: files.filter((file) => file.tracked).length,
       untracked: files.filter((file) => !file.tracked).length,
       ...(patch && { patch }),

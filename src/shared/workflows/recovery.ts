@@ -2,6 +2,7 @@ export interface DiscardPreview {
   patch?: string;
   token: string;
   paths: string[];
+  deletedPaths: string[];
   tracked: number;
   untracked: number;
   bytes: number;

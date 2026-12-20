@@ -128,6 +128,7 @@ it("keeps a partial-discard review through a diff refresh and closes it when the
           token: "review",
           paths: ["file.txt"],
           tracked: 1,
+          deletedPaths: [],
           untracked: 0,
           bytes: 5,
           patch: "reviewed changes",

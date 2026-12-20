@@ -9,6 +9,7 @@ import {
   Checkbox,
   CodeBlock,
   Dialog,
+  Disclosure,
   ErrorDialog,
   StateMessage,
   TextButton,
@@ -103,6 +104,26 @@ export function DiscardDialog({
     }
   };
 
+  const deleted = new Set(preview?.deletedPaths);
+  const restored = preview?.paths.filter((path) => !deleted.has(path)) ?? [];
+
+  const fileList = (names: string[]) => (
+    <ul className="max-h-32 overflow-auto break-all font-mono text-xs">
+      {names.map((path) => (
+        <li key={path}>{path}</li>
+      ))}
+    </ul>
+  );
+
+  let label = t("discardDialog.discard");
+
+  if (preview?.patch) label = t("discardDialog.discardPatch");
+  else if (preview)
+    label =
+      preview.paths.length === 1
+        ? t("discardDialog.oneFile")
+        : t("discardDialog.discardSelectedFiles", { count: preview.paths.length });
+
   return (
     <Dialog
       title={
@@ -113,12 +134,16 @@ export function DiscardDialog({
       footer={
         <>
           <Button variant="quiet" disabled={busy} onClick={onClose}>
-            {t("common.close")}
+            {paths ? t("common.cancel") : t("common.close")}
           </Button>
 
           {paths && (
-            <Button disabled={!preview || !confirmed || busy} onClick={() => void run()}>
-              {t("discardDialog.discardSelectedFiles")}
+            <Button
+              variant="danger"
+              disabled={!preview || !confirmed || busy}
+              onClick={() => void run()}
+            >
+              {label}
             </Button>
           )}
         </>
@@ -132,7 +157,7 @@ export function DiscardDialog({
           <StateMessage
             tone="error"
             title={t("discardDialog.readFailed")}
-            description={error}
+            description={paths ? t("discardDialog.noSnapshot", { error: error ?? "" }) : error}
             action={
               <Button onClick={() => setRevision((value) => value + 1)}>{t("common.retry")}</Button>
             }
@@ -148,25 +173,34 @@ export function DiscardDialog({
                 </CodeBlock>
               </>
             ) : (
-              <p>
-                {t("discardDialog.trackedFilesWillReturnToTheirStagedContents", {
-                  tracked: preview.tracked,
-                  untracked: preview.untracked,
-                })}
-              </p>
+              <div className="space-y-2">
+                {restored.length > 0 && (
+                  <section>
+                    <h3>{t("discardDialog.restoreStaged")}</h3>
+                    {fileList(restored)}
+                  </section>
+                )}
+
+                {preview.deletedPaths.length > 0 && (
+                  <section>
+                    <h3 className="text-git-deleted">{t("discardDialog.deleteFromDisk")}</h3>
+                    {fileList(preview.deletedPaths)}
+                  </section>
+                )}
+
+                <p>{t("discardDialog.stagedSafe")}</p>
+              </div>
             )}
 
-            <p>
-              {t("discardDialog.aLocalSnapshotOfBytesWillBeSaved", {
-                bytes: preview.bytes.toLocaleString(getLocale()),
-              })}
-            </p>
+            <p>{t("discardDialog.snapshot")}</p>
 
-            <ul className="max-h-40 overflow-auto font-mono text-xs">
-              {preview.paths.map((path) => (
-                <li key={path}>{path}</li>
-              ))}
-            </ul>
+            <Disclosure title={t("discardDialog.details")}>
+              <p className="text-xs">
+                {t("discardDialog.aLocalSnapshotOfBytesWillBeSaved", {
+                  bytes: preview.bytes.toLocaleString(getLocale()),
+                })}
+              </p>
+            </Disclosure>
 
             <Checkbox checked={confirmed} onChange={(event) => setConfirmed(event.target.checked)}>
               {t("discardDialog.discardTheseWorkingFileChanges")}

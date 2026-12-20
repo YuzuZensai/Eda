@@ -328,7 +328,7 @@ try {
   const discard = page.getByRole("dialog", { name: "Discard working changes" });
 
   await discard.getByRole("checkbox").check();
-  await discard.getByRole("button", { name: "Discard selected files", exact: true }).click();
+  await discard.getByRole("button", { name: "Discard changes to 2 files", exact: true }).click();
   await discard.waitFor({ state: "hidden" });
   assert.equal(git("ls-files", "--stage", "-z"), beforeDiscardIndex);
   assert.equal(git("diff"), "");
@@ -347,7 +347,9 @@ try {
 
   await partialDiscard.locator("pre").filter({ hasText: "second change" }).waitFor();
   await partialDiscard.getByRole("checkbox").check();
-  await partialDiscard.getByRole("button", { name: "Discard selected files", exact: true }).click();
+  await partialDiscard
+    .getByRole("button", { name: "Discard selected changes", exact: true })
+    .click();
   await partialDiscard.waitFor({ state: "hidden" });
   assert.equal(git("diff", "--", "file.txt"), "");
   assert.equal(git("ls-files", "--stage", "-z"), beforeDiscardIndex);

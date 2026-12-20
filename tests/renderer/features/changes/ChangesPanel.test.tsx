@@ -15,6 +15,7 @@ it("copies and stages the right-clicked file, confirms discard, and dismisses me
       token: "review",
       paths: ["file.txt"],
       tracked: 1,
+      deletedPaths: [],
       untracked: 0,
       bytes: 20,
     },
@@ -91,13 +92,13 @@ it("copies and stages the right-clicked file, confirms discard, and dismisses me
     expect(applyDiscard).not.toHaveBeenCalled();
 
     const confirm = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
-      (item) => item.textContent === "Discard selected files",
+      (item) => item.textContent === "Discard changes to 1 file",
     )!;
 
     expect(confirm.disabled).toBe(true);
 
     const close = Array.from(document.querySelectorAll<HTMLButtonElement>("button")).find(
-      (item) => item.textContent === "Close",
+      (item) => item.textContent === "Cancel",
     )!;
 
     await act(async () => close.click());
@@ -153,6 +154,7 @@ it.each(["path", "tree"] as const)(
         token: "review",
         paths: ["src/modified.txt", "src/new.txt"],
         tracked: 1,
+        deletedPaths: ["src/new.txt"],
         untracked: 1,
         bytes: 20,
       },
@@ -307,7 +309,7 @@ it.each(["path", "tree"] as const)(
       expect(previewDiscard).toHaveBeenCalledWith("repo", ["src/modified.txt", "src/new.txt"]);
       await act(async () =>
         Array.from(document.querySelectorAll<HTMLButtonElement>("button"))
-          .find((item) => item.textContent === "Close")!
+          .find((item) => item.textContent === "Cancel")!
           .click(),
       );
 

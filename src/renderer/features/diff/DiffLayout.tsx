@@ -31,12 +31,7 @@ export function DiffLayoutControls({
   setMode: (mode: DiffMode) => void;
 }) {
   return (
-    <div
-      role="group"
-      data-tour="diff-layout"
-      aria-label={t("diffViewer.diffLayout")}
-      className="flex shrink-0 gap-0.5"
-    >
+    <div role="group" aria-label={t("diffViewer.diffLayout")} className="flex shrink-0 gap-0.5">
       <IconButton
         size="xs"
         aria-label={t("diffViewer.unified")}
@@ -73,7 +68,7 @@ export function DiffDisplayControls({
   setWrap,
 }: ReturnType<typeof useDiffDisplay>) {
   return (
-    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-subtle px-3 py-1">
+    <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1">
       <Select
         compact
         aria-label={t("diff.options.context")}

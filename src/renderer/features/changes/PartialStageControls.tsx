@@ -249,17 +249,12 @@ export function PartialStageToolbar({ fileOnly = false }: { fileOnly?: boolean }
 
   return (
     <>
-      <div className="flex shrink-0 flex-wrap items-center gap-x-3 gap-y-1 border-b border-border-subtle px-3 py-1 text-xs">
-        {!fileOnly && (
-          <span className="min-w-0 flex-1 truncate text-text-tertiary">
-            {context.selected.size
-              ? t("partialStageControls.linesSelected", { size: context.selected.size })
-              : t("partialStageControls.selectChangedLinesOrStageUnstageAHunk")}
-          </span>
+      <div className="ml-auto flex flex-wrap items-center gap-2 text-xs">
+        {!fileOnly && context.selected.size > 0 && (
+          <span>{t("partialStageControls.linesSelected", { size: context.selected.size })}</span>
         )}
-
         <div className="ml-auto flex max-w-full flex-wrap items-center gap-3">
-          {!fileOnly && (
+          {!fileOnly && context.selected.size > 0 && (
             <TextButton
               disabled={!context.selected.size || context.busy}
               className="shrink-0"

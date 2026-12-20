@@ -1,6 +1,6 @@
 import type { DiffMode, UnifiedDiff } from "@shared/repository/repository-read";
 import { t, getLocale } from "@shared/i18n";
-import { useMemo, useState } from "react";
+import { type ReactNode, useEffect, useRef, useMemo, useState } from "react";
 import { ArrowDownIcon as ArrowDown, ArrowUpIcon as ArrowUp } from "../../components/ui/icons";
 
 import {
@@ -15,10 +15,11 @@ import { diffSearchPattern } from "../../repository/diff-search";
 import { VirtualRows } from "../../components/ui/display/VirtualRows";
 import { PartialStageProvider } from "../changes/PartialStageControls";
 import { DIFF_ROW_HEIGHT, SplitDiffRow, DiffSummaryRow, UnifiedDiffRow } from "./DiffRows";
-import { IconButton, SearchField } from "../../components/ui/index";
+import { Button, IconButton, SearchField } from "../../components/ui/index";
 
 export function DiffContent({
   diff,
+  actions,
   mode,
   readOnly = false,
   scrollKey,
@@ -26,12 +27,48 @@ export function DiffContent({
   groupContext = false,
 }: {
   diff: UnifiedDiff;
+  actions?: ReactNode;
   mode: DiffMode;
   readOnly?: boolean;
   scrollKey?: string;
   wrap?: boolean;
   groupContext?: boolean;
 }) {
+  const [finding, setFinding] = useState(false);
+
+  const findButton = useRef<HTMLButtonElement>(null);
+  const toolbar = useRef<HTMLDivElement>(null);
+  const input = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    if (!actions) return;
+
+    const find = (event: KeyboardEvent) => {
+      if (
+        event.key.toLowerCase() !== "f" ||
+        !(event.metaKey || event.ctrlKey) ||
+        event.altKey ||
+        event.defaultPrevented
+      )
+        return;
+
+      if (
+        !toolbar.current?.checkVisibility() ||
+        toolbar.current.closest("[inert]") ||
+        (event.target instanceof Element && event.target.closest('[aria-modal="true"]'))
+      )
+        return;
+
+      event.preventDefault();
+      setFinding(true);
+      input.current?.select();
+    };
+
+    window.addEventListener("keydown", find);
+
+    return () => window.removeEventListener("keydown", find);
+  }, [actions]);
+
   const [query, setQuery] = useState("");
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
   const [expanded, setExpanded] = useState<ReadonlyMap<number, boolean>>(() => new Map());
@@ -121,25 +158,81 @@ export function DiffContent({
     ) : (
       <UnifiedDiffRow key={row.key} row={row} wrap={wrap} query={query} active={active} />
     );
-  const content = (
+
+  const rows = (
+    <VirtualRows<UnifiedRow | SideBySideRow>
+      ariaLabel={t(
+        mode === "unified" ? "diff.diffContent.unifiedDiff" : "diff.diffContent.sideBySideDiff",
+      )}
+      scrollKey={readOnly ? undefined : scrollKey}
+      items={visible}
+      revealIndex={position >= 0 ? position : undefined}
+      rowHeight={DIFF_ROW_HEIGHT}
+      measureRows={wrap}
+      horizontalScroll={!wrap}
+      className="min-h-0 flex-1 selectable mono text-xs"
+      renderRow={(row, index) => {
+        const active = index === position;
+
+        if ("kind" in row) return renderUnified(row, active);
+        if (row.left?.kind === "file" || row.left?.kind === "notice" || row.left?.kind === "hunk")
+          return renderUnified(row.left, active);
+
+        return <SplitDiffRow key={row.key} wrap={wrap} row={row} query={query} active={active} />;
+      }}
+    />
+  );
+
+  return (
     <>
-      <div className="flex shrink-0 items-center gap-2 border-b border-border-subtle px-3 py-1 text-xs text-text-tertiary">
-        <SearchField
-          aria-label={t("diff.diffContent.findInDiff")}
-          placeholder={t("diff.diffContent.searchPlaceholder")}
-          value={query}
-          onChange={(event) => {
-            setQuery(event.target.value);
+      <div
+        ref={toolbar}
+        className="flex shrink-0 flex-wrap items-center gap-2 border-b border-border-subtle px-3 py-1 text-xs text-text-tertiary"
+      >
+        <Button
+          ref={findButton}
+          size="sm"
+          variant="quiet"
+          aria-expanded={finding}
+          onClick={() => {
+            setFinding(!finding);
             setSelectedKey(null);
+            setQuery("");
           }}
-          onKeyDown={(event) => {
-            if (event.key === "Enter") {
-              event.preventDefault();
-              move(event.shiftKey ? -1 : 1);
-            }
-          }}
-          className="min-w-0 flex-1"
-        />
+        >
+          {t(finding ? "diffViewer.closeFind" : "diffViewer.find")}
+        </Button>
+
+        {finding && (
+          <SearchField
+            ref={input}
+            autoFocus
+            aria-label={t("diff.diffContent.findInDiff")}
+            placeholder={t("diff.diffContent.searchPlaceholder")}
+            value={query}
+            onChange={(event) => {
+              setQuery(event.target.value);
+              setSelectedKey(null);
+            }}
+            onKeyDown={(event) => {
+              if (event.key === "Escape") {
+                event.stopPropagation();
+                setQuery("");
+                setSelectedKey(null);
+                setFinding(false);
+
+                findButton.current?.focus();
+              }
+
+              if (event.key === "Enter") {
+                event.preventDefault();
+                move(event.shiftKey ? -1 : 1);
+              }
+            }}
+            className="min-w-28 flex-1"
+          />
+        )}
+
         <span className="shrink-0" role="status" aria-live="polite" aria-atomic="true">
           {t(
             query
@@ -170,6 +263,8 @@ export function DiffContent({
           onClick={() => move(1)}
           icon={<ArrowDown size={14} aria-hidden="true" />}
         />
+
+        {actions}
       </div>
       {query && incompleteSearch && (
         <p
@@ -189,27 +284,8 @@ export function DiffContent({
           })}
         </p>
       )}
-      <VirtualRows<UnifiedRow | SideBySideRow>
-        ariaLabel={t(
-          mode === "unified" ? "diff.diffContent.unifiedDiff" : "diff.diffContent.sideBySideDiff",
-        )}
-        scrollKey={readOnly ? undefined : scrollKey}
-        items={visible}
-        revealIndex={position >= 0 ? position : undefined}
-        rowHeight={DIFF_ROW_HEIGHT}
-        measureRows={wrap}
-        horizontalScroll={!wrap}
-        className="min-h-0 flex-1 selectable mono text-xs"
-        renderRow={(row, index) => {
-          const active = index === position;
-          if ("kind" in row) return renderUnified(row, active);
-          if (row.left?.kind === "file" || row.left?.kind === "notice" || row.left?.kind === "hunk")
-            return renderUnified(row.left, active);
-          return <SplitDiffRow key={row.key} wrap={wrap} row={row} query={query} active={active} />;
-        }}
-      />
+
+      {readOnly ? <PartialStageProvider disabled>{rows}</PartialStageProvider> : rows}
     </>
   );
-
-  return readOnly ? <PartialStageProvider disabled>{content}</PartialStageProvider> : content;
 }

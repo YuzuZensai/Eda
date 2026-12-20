@@ -41,6 +41,8 @@ function FileDiffPane({ scope, pending }: { scope: string; pending: boolean }) {
 
   const layout = useDiffLayout(profileId, repositoryId);
   const { mode } = layout;
+  const [optionsOpen, setOptionsOpen] = useState(false);
+
   const panel = usePanel("diff");
   const display = useDiffDisplay();
   const {
@@ -140,7 +142,16 @@ function FileDiffPane({ scope, pending }: { scope: string; pending: boolean }) {
               }}
             />
           ) : null}
-          {!empty && !imageKind && <DiffLayoutControls {...layout} />}
+
+          {!empty && !imageKind && (
+            <TextButton
+              data-tour="diff-layout"
+              aria-expanded={optionsOpen}
+              onClick={() => setOptionsOpen(!optionsOpen)}
+            >
+              {t("diffViewer.viewOptions")}
+            </TextButton>
+          )}
 
           {!empty && selection?.kind === "change" && (
             <IconButton
@@ -162,10 +173,16 @@ function FileDiffPane({ scope, pending }: { scope: string; pending: boolean }) {
           sourceDigest={visibleDiff?.sourceDigest}
           inactive={switching}
         >
-          {!empty && !imageKind && !visibleDiff?.files[0]?.binary && (
-            <DiffDisplayControls {...display} />
+          {optionsOpen && !empty && !imageKind && (
+            <div className="flex flex-wrap items-center gap-2 border-b border-border-subtle px-3 py-1">
+              <DiffLayoutControls {...layout} />
+
+              {!visibleDiff?.files[0]?.binary && <DiffDisplayControls {...display} />}
+            </div>
           )}
-          {!empty && <PartialStageToolbar fileOnly={!!imageKind || adjusted} />}
+
+          {!empty && imageKind && <PartialStageToolbar fileOnly />}
+
           {!empty && adjusted && !imageKind && selection?.kind === "change" && (
             <p className="px-3 py-1 text-xs text-text-secondary">{t("diff.options.staging")}</p>
           )}
@@ -227,6 +244,7 @@ function FileDiffPane({ scope, pending }: { scope: string; pending: boolean }) {
               key={contentKey}
               diff={visibleDiff}
               wrap={display.wrap}
+              actions={<PartialStageToolbar fileOnly={adjusted} />}
               groupContext={file.groupContext}
               scrollKey={scope + ":" + contentKey + ":" + mode}
               mode={mode}
