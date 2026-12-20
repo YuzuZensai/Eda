@@ -4,52 +4,98 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import { mkdir, readFile, readdir, rename, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
+import { setTimeout as delay } from "node:timers/promises";
+import { pathToFileURL } from "node:url";
 import type { VelopackAsset } from "velopack";
 import configuration from "../electron-builder.config.ts";
 import { UPDATE_PACKAGE_ID, updateChannel, type UpdatePlatform } from "../src/shared/updates.ts";
 import { readBuildInfo } from "./build.ts";
 
-const args = process.argv.slice(2).filter((arg) => arg !== "--");
+export async function createDiskImage(
+  staging: string,
+  diskImage: string,
+  run: (args: string[]) => void = (args) =>
+    execFileSync("hdiutil", args, { stdio: ["ignore", "inherit", "pipe"] }),
+  wait = (ms: number) => delay(ms),
+) {
+  const args = [
+    "create",
+    "-volname",
+    "Eda",
+    "-srcfolder",
+    staging,
+    "-ov",
+    "-format",
+    "UDZO",
+    diskImage,
+  ];
 
-if (
-  args.some((arg) => !["--dir", "--x64", "--arm64"].includes(arg)) ||
-  (args.includes("--x64") && args.includes("--arm64"))
-)
-  throw new Error("Usage: pnpm package [--dir] [--x64 | --arm64]");
+  for (let attempt = 1; ; attempt++) {
+    try {
+      run(args);
+      return;
+    } catch (error) {
+      if (
+        attempt >= 4 ||
+        !(error instanceof Error) ||
+        !error.message.includes("hdiutil: create failed - Resource busy")
+      )
+        throw error;
 
-const arch = args.includes("--arm64") ? "arm64" : args.includes("--x64") ? "x64" : process.arch;
-
-if (!["x64", "arm64"].includes(arch)) throw new Error("Eda supports x64 and arm64 packages.");
-if (!["win32", "darwin", "linux"].includes(process.platform))
-  throw new Error("Unsupported packaging OS.");
-
-const platform: UpdatePlatform =
-  process.platform === "win32" ? "win" : process.platform === "darwin" ? "osx" : "linux";
-const channel = updateChannel(platform, arch);
-const buildInfo = readBuildInfo();
-const output = resolve("release/velopack");
-let appOutDir = "";
-
-await build({
-  targets: Platform.current().createTarget("dir", arch === "arm64" ? Arch.arm64 : Arch.x64),
-  config: {
-    ...configuration,
-    afterPack: async (context) => {
-      appOutDir = context.appOutDir;
-    },
-  },
-  publish: "never",
-});
-
-if (!appOutDir) throw new Error("electron-builder did not produce an application directory.");
-
-if (args.includes("--dir")) {
-  if (platform === "osx") {
-    const bundle = join(appOutDir, "Eda.app");
-    execFileSync("codesign", ["--force", "--deep", "--sign", "-", bundle], { stdio: "inherit" });
-    execFileSync("codesign", ["--verify", "--deep", "--strict", bundle], { stdio: "inherit" });
+      console.warn(`hdiutil: Resource busy. Retrying in ${attempt}s.`);
+      await wait(attempt * 1000);
+    }
   }
-} else {
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
+  await packageApp();
+}
+
+async function packageApp() {
+  const args = process.argv.slice(2).filter((arg) => arg !== "--");
+
+  if (
+    args.some((arg) => !["--dir", "--x64", "--arm64"].includes(arg)) ||
+    (args.includes("--x64") && args.includes("--arm64"))
+  )
+    throw new Error("Usage: pnpm package [--dir] [--x64 | --arm64]");
+
+  const arch = args.includes("--arm64") ? "arm64" : args.includes("--x64") ? "x64" : process.arch;
+
+  if (!["x64", "arm64"].includes(arch)) throw new Error("Eda supports x64 and arm64 packages.");
+  if (!["win32", "darwin", "linux"].includes(process.platform))
+    throw new Error("Unsupported packaging OS.");
+
+  const platform: UpdatePlatform =
+    process.platform === "win32" ? "win" : process.platform === "darwin" ? "osx" : "linux";
+  const channel = updateChannel(platform, arch);
+  const buildInfo = readBuildInfo();
+  const output = resolve("release/velopack");
+  let appOutDir = "";
+
+  await build({
+    targets: Platform.current().createTarget("dir", arch === "arm64" ? Arch.arm64 : Arch.x64),
+    config: {
+      ...configuration,
+      afterPack: async (context) => {
+        appOutDir = context.appOutDir;
+      },
+    },
+    publish: "never",
+  });
+
+  if (!appOutDir) throw new Error("electron-builder did not produce an application directory.");
+
+  if (args.includes("--dir")) {
+    if (platform === "osx") {
+      const bundle = join(appOutDir, "Eda.app");
+      execFileSync("codesign", ["--force", "--deep", "--sign", "-", bundle], { stdio: "inherit" });
+      execFileSync("codesign", ["--verify", "--deep", "--strict", bundle], { stdio: "inherit" });
+    }
+    return;
+  }
+
   const { version: sdkVersion } = JSON.parse(
     await readFile("node_modules/velopack/package.json", "utf8"),
   ) as { version: string };
@@ -199,34 +245,18 @@ if (args.includes("--dir")) {
     await rm(staging, { recursive: true, force: true });
     await mkdir(staging, { recursive: true });
 
-    execFileSync("ditto", [
-      "-x",
-      "-k",
-      join(output, `Eda-${buildInfo.version}-${channel}-Portable.zip`),
-      staging,
-    ]);
-
-    await symlink("/Applications", join(staging, "Applications"));
-
-    execFileSync(
-      "hdiutil",
-      [
-        "create",
-        "-volname",
-        "Eda",
-        "-srcfolder",
-        staging,
-        "-ov",
-        "-format",
-        "UDZO",
-        join(output, `Eda-${buildInfo.version}-${channel}.dmg`),
-      ],
-      { stdio: "inherit" },
-    );
-
-    await rm(staging, { recursive: true, force: true });
-    await rm(join(output, `Eda-${buildInfo.version}-${channel}-Portable.zip`));
     const diskImage = join(output, `Eda-${buildInfo.version}-${channel}.dmg`);
+    const portable = join(output, `Eda-${buildInfo.version}-${channel}-Portable.zip`);
+
+    try {
+      execFileSync("ditto", ["-x", "-k", portable, staging]);
+      await symlink("/Applications", join(staging, "Applications"));
+      await createDiskImage(staging, diskImage);
+    } finally {
+      await rm(staging, { recursive: true, force: true });
+    }
+
+    await rm(portable);
     const signer = process.env["EDA_MAC_SIGN_IDENTITY"];
     const notary = process.env["EDA_MAC_NOTARY_PROFILE"];
     if (signer && signer !== "-")

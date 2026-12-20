@@ -290,10 +290,7 @@ try {
 
   await page.getByRole("button", { name: /On branch feature\/ssh/ }).waitFor();
   await page.getByRole("button", { name: "Push", exact: true }).click();
-  await page
-    .getByRole("status")
-    .filter({ hasText: /new branch/ })
-    .waitFor();
+  await page.getByRole("status").filter({ hasText: "Push completed." }).waitFor();
   assert.equal(git(remote, "rev-parse", "feature/ssh"), git(repository.path, "rev-parse", "HEAD"));
 
   const allowed = join(root, "allowed-signers");
