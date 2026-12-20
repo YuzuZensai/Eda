@@ -1,4 +1,4 @@
-import type { DetailsHTMLAttributes, ReactNode } from "react";
+import type { ComponentPropsWithRef, ReactNode } from "react";
 import { ChevronRightIcon as ChevronRight } from "../icons";
 import { cx } from "../cx";
 import { AnimatedSize } from "./AnimatedSize";
@@ -9,7 +9,7 @@ export function Disclosure({
   className,
   summaryClassName,
   ...props
-}: Omit<DetailsHTMLAttributes<HTMLDetailsElement>, "title"> & {
+}: Omit<ComponentPropsWithRef<"details">, "title"> & {
   title: ReactNode;
   children: ReactNode;
   summaryClassName?: string;

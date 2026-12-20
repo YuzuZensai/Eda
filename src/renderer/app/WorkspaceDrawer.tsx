@@ -2,11 +2,10 @@ import { errorMessage } from "@shared/errors";
 import { t } from "@shared/i18n";
 import { stateLabel } from "@shared/i18n/labels";
 import type { OperationRecord } from "@shared/operations";
-import { lazy, Suspense, useId, useState } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState } from "react";
 import { RetainedView } from "../components/layout/ViewTransition";
 import { useLayoutTransition } from "../components/layout/hooks/useLayoutTransition";
 import {
-  CodeBlock,
   Collapse,
   Disclosure,
   ErrorDialog,
@@ -17,6 +16,7 @@ import {
 } from "../components/ui/index";
 import { navigateTabList } from "../components/ui/display/TabTrigger";
 import { ActivityIcon, ChevronUpIcon, MonitorIcon, RefreshIcon } from "../components/ui/icons";
+import { GitOutput } from "../features/sync/GitOutput";
 import { BackgroundFetchPanel } from "../features/sync/BackgroundFetchPanel";
 import { useOperationRecords } from "../hooks/useOperationRecords";
 import { useAppStore } from "../stores/app-store";
@@ -61,6 +61,12 @@ export function WorkspaceDrawer({
   if (terminalOpen && !terminalVisited) setTerminalVisited(true);
 
   const { records, error } = useOperationRecords();
+  const target = useRepositoryStore((state) => state.activityTarget);
+
+  useEffect(() => {
+    if (target) setDrawer({ tab: "activity", open: true });
+  }, [target]);
+
   const running = records.filter(
     (record) => record.state === "queued" || record.state === "running",
   );
@@ -172,6 +178,22 @@ function ActivityLog({
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState<string | null>(null);
 
+  const target = useRepositoryStore((state) => state.activityTarget);
+  const targetEntry = useRef<HTMLDetailsElement>(null);
+
+  useEffect(() => {
+    if (!open || !target) return;
+
+    const entry = targetEntry.current;
+    if (!entry) return;
+
+    entry.open = true;
+    entry.focus();
+    entry.scrollIntoView({ block: "nearest" });
+
+    useRepositoryStore.setState({ activityTarget: null });
+  }, [open, target, records]);
+
   const run = async (id: string, action: "cancel" | "retry") => {
     setBusy(id);
     setError(null);
@@ -209,6 +231,8 @@ function ActivityLog({
         {records.map((record) => (
           <Disclosure
             key={record.id}
+            ref={record.id === target ? targetEntry : undefined}
+            tabIndex={-1}
             title={
               <>
                 <span className="w-20 shrink-0 capitalize text-text-tertiary">
@@ -230,18 +254,6 @@ function ActivityLog({
             <div className="space-y-2 px-4 pb-3">
               <p>{record.message}</p>
               {record.recovery && <p className="text-git-modified">{record.recovery}</p>}
-
-              <p className="text-text-tertiary">
-                {formatDateTime(record.startedAt)}
-                {record.exitCode !== undefined &&
-                  t("activityPanel.exit", { exitCode: record.exitCode })}
-              </p>
-
-              {record.output && (
-                <CodeBlock label={t("activityPanel.operationOutput")} wrap className="max-h-32">
-                  {record.output}
-                </CodeBlock>
-              )}
 
               <div className="flex items-center gap-4">
                 {activityActions.map(
@@ -277,6 +289,15 @@ function ActivityLog({
                     : t("activityPanel.inspectRepository")}
                 </TextButton>
               </div>
+
+              <p className="text-text-tertiary">
+                {formatDateTime(record.startedAt)}
+
+                {record.exitCode !== undefined &&
+                  t("activityPanel.exit", { exitCode: record.exitCode })}
+              </p>
+
+              <GitOutput output={record.output} />
             </div>
           </Disclosure>
         ))}

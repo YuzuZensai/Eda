@@ -66,6 +66,7 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
   const parentPath = parent ?? "";
   const [name, setName] = useState("");
   const [branch, setBranch] = useState("");
+  const [history, setHistory] = useState("all");
   const [depth, setDepth] = useState("");
   const [sparse, setSparse] = useState(false);
   const [directories, setDirectories] = useState("");
@@ -233,10 +234,10 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
         parent: parentPath.trim(),
         name: name.trim(),
         ...(branch.trim() && { branch: branch.trim() }),
-        ...(depth && { depth: Number(depth) }),
+        ...(history === "depth" && { depth: Number(depth) }),
         ...(sparse && { sparseDirectories: directories.split("\n").filter(Boolean) }),
         ...(blobless && { blobless }),
-        ...(since && { since }),
+        ...(history === "since" && { since }),
         ...(auth.username || auth.password ? { credentials: auth } : {}),
       });
 
@@ -282,7 +283,7 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
           )}
 
           <Button variant="quiet" onClick={dismiss}>
-            {busy ? t("cloneRepositoryDialog.background") : t("common.close")}
+            {busy ? t("cloneRepositoryDialog.background") : t("common.cancel")}
           </Button>
 
           <Button
@@ -293,7 +294,8 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
               !url.trim() ||
               !parentPath.trim() ||
               !name.trim() ||
-              (!!depth &&
+              (history === "since" && !since) ||
+              (history === "depth" &&
                 (!Number.isSafeInteger(Number(depth)) ||
                   Number(depth) < 1 ||
                   Number(depth) > 2147483647))
@@ -538,30 +540,46 @@ export function CloneRepositoryDialog({ onClose }: { onClose: () => void }) {
                     />
                   )}
                 </Field>
-                <Field label={t("shallow.depth")}>
+
+                <Field label={t("shallow.history")}>
                   {(field) => (
-                    <Input
-                      {...field}
-                      type="number"
-                      min={1}
-                      max={2147483647}
-                      value={depth}
-                      disabled={busy || !!since}
-                      onChange={(event) => setDepth(event.target.value)}
-                    />
+                    <Select {...field} value={history} onValueChange={setHistory} disabled={busy}>
+                      <option value="all">{t("shallow.all")}</option>
+                      <option value="depth">{t("shallow.last")}</option>
+                      <option value="since">{t("shallow.date")}</option>
+                    </Select>
                   )}
                 </Field>
-                <Field label={t("shallow.since")}>
-                  {(field) => (
-                    <Input
-                      {...field}
-                      type="date"
-                      value={since}
-                      disabled={busy || !!depth}
-                      onChange={(event) => setSince(event.target.value)}
-                    />
-                  )}
-                </Field>
+
+                {history === "depth" && (
+                  <Field label={t("shallow.depth")}>
+                    {(field) => (
+                      <Input
+                        {...field}
+                        type="number"
+                        min={1}
+                        max={2147483647}
+                        value={depth}
+                        disabled={busy}
+                        onChange={(event) => setDepth(event.target.value)}
+                      />
+                    )}
+                  </Field>
+                )}
+
+                {history === "since" && (
+                  <Field label={t("shallow.since")}>
+                    {(field) => (
+                      <Input
+                        {...field}
+                        type="date"
+                        value={since}
+                        disabled={busy}
+                        onChange={(event) => setSince(event.target.value)}
+                      />
+                    )}
+                  </Field>
+                )}
               </div>
             </Disclosure>
           </section>

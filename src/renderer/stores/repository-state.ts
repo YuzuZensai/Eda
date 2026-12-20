@@ -104,5 +104,7 @@ export interface RepositoryReadState extends HistoryWindow {
 
   writing: boolean;
   writeError: GitErrorData | null;
+  writeOperation: MessageKey | null;
+  activityTarget: string | null;
   commitNotice: string | null;
 }

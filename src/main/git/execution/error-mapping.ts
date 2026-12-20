@@ -21,7 +21,21 @@ export interface MappingContext {
 export const unsupportedRepositoryFormat =
   /expected git repo version <=|unknown repository extensions?:|unknown repository format|unsupported repository version/i;
 
+const networkFailure: Pattern = {
+  kind: "network-failed",
+  test: /could not resolve host|connection timed out|connection refused|network is unreachable|failed to connect|operation timed out|temporary failure in name resolution|returned error: (407|5\d\d)|could not resolve proxy/i,
+  message: () => errorText("main.git.errorMapping.couldNotReachTheRemoteRepository"),
+  suggestedAction: () =>
+    errorText("main.git.errorMapping.checkYourNetworkConnectionAndTheRemoteUrlThenTryAgain"),
+};
+
 const PATTERNS: readonly Pattern[] = [
+  {
+    kind: "invalid-input",
+    test: /\bpre-commit (?:hook|check|script) (?:failed|declined|rejected|exited with (?:error )?code [1-9])/i,
+    message: () => errorText("commitBox.hookStopped"),
+    suggestedAction: () => errorText("commitBox.fixCheck"),
+  },
   {
     kind: "invalid-input",
     test: unsupportedRepositoryFormat,
@@ -63,6 +77,7 @@ const PATTERNS: readonly Pattern[] = [
     message: () => errorText("main.git.errorMapping.remoteRejectedPush"),
     suggestedAction: () => errorText("main.git.errorMapping.reviewServerPushRequirements"),
   },
+  networkFailure,
   {
     kind: "auth-failed",
     test: /permission denied \(publickey|could not read from remote repository|authentication failed|invalid username or (password|token)|access denied|write access to repository not granted|permission to .+ denied to|host key verification failed|could not read Username|terminal prompts disabled|returned error: (401|403)/i,
@@ -83,13 +98,7 @@ const PATTERNS: readonly Pattern[] = [
               })
             : errorText("main.git.errorMapping.checkYourSshKeyAndAgentOrEnter"),
   },
-  {
-    kind: "network-failed",
-    test: /could not resolve host|connection timed out|connection refused|network is unreachable|failed to connect|operation timed out|temporary failure in name resolution|early eof|rpc failed|returned error: (407|5\d\d)|could not resolve proxy/i,
-    message: () => errorText("main.git.errorMapping.couldNotReachTheRemoteRepository"),
-    suggestedAction: () =>
-      errorText("main.git.errorMapping.checkYourNetworkConnectionAndTheRemoteUrlThenTryAgain"),
-  },
+  { ...networkFailure, test: /early eof|rpc failed/i },
   {
     kind: "lock-contention",
     test: /unable to create '.*\.lock': file exists|another git process seems to be running|index\.lock/i,

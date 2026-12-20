@@ -6,6 +6,24 @@ const map = (stderr: string, overrides: Partial<Parameters<typeof mapGitError>[0
   mapGitError({ operation: "push", exitCode: 128, stderr, ...overrides });
 
 describe("mapGitError", () => {
+  it("only identifies a rejected pre-commit check with explicit evidence", () => {
+    expect(map("husky - pre-commit script failed (code 1)", { operation: "commit" }).message).toBe(
+      "A pre-commit check stopped the commit.",
+    );
+
+    expect(map("running pre-commit hook", { operation: "commit" }).kind).toBe("unknown");
+  });
+
+  it.each([
+    "Connection timed out",
+    "Connection refused",
+    "Could not resolve hostname example.test",
+  ])("recognizes SSH network failure before the generic remote access hint: %s", (reason) => {
+    expect(map(`ssh: ${reason}\nfatal: Could not read from remote repository.`).kind).toBe(
+      "network-failed",
+    );
+  });
+
   it("explains rejected tag replacement without exposing Git output or suggesting a force fetch", () => {
     const error = map(" ! [rejected] v1 -> v1 (would clobber existing tag)", {
       operation: "fetch origin",
@@ -65,6 +83,10 @@ describe("mapGitError", () => {
 
   it("distinguishes write permission failures from history conflicts", () => {
     expect(map(pushErrorFixtures.permissionDenied.stderr).kind).toBe("auth-failed");
+
+    expect(
+      map("error: RPC failed; HTTP 403 curl 22 The requested URL returned error: 403").kind,
+    ).toBe("auth-failed");
   });
 
   it.each([

@@ -55,7 +55,14 @@ beforeEach(async () => {
   );
   fetchRemote.mockReset().mockResolvedValue(ok("Fetched."));
   resolve.mockReset().mockImplementation(async (key: SettingKey) => ok(builtInSetting(key)));
-  vi.stubGlobal("eda", { remotes: { inspect, fetch: fetchRemote }, settings: { resolve } });
+
+  vi.stubGlobal("eda", {
+    remotes: { inspect, fetch: fetchRemote },
+    settings: { resolve },
+    events: { onOperationsChanged: () => () => {} },
+    operations: { list: async () => ok([]) },
+  });
+
   container = document.createElement("div");
   document.body.append(container);
   root = createRoot(container);

@@ -59,6 +59,8 @@ const emptyState = {
   truncatedChanges: false,
   writing: false,
   writeError: null,
+  writeOperation: null,
+  activityTarget: null,
   commitNotice: null,
   stashNotice: null,
 };
@@ -341,7 +343,7 @@ export const useRepositoryStore = create<RepositoryReadState>((set, get) => {
     const successors =
       before?.kind === "change" ? successorPaths(get().status?.changes ?? [], before) : [];
 
-    set({ writing: true, writeError: null });
+    set({ writing: true, writeError: null, writeOperation: operation });
 
     try {
       const result = await call(repositoryId).catch(() => repositoryRequestFailure(operation));

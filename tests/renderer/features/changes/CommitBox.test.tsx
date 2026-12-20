@@ -397,3 +397,33 @@ it.each(["selection", "session selection", "profile", "loading"])(
     );
   },
 );
+
+it("keeps a dismissed write failure closed after remount and reports a new identical failure", async () => {
+  const fail = () =>
+    useRepositoryStore.setState({
+      writeOperation: "operations.commit",
+      writeError: errorFixture({ message: "Rejected" }),
+    });
+
+  fail();
+  await render();
+
+  const failure = () =>
+    Array.from(document.querySelectorAll('[role="dialog"]')).find((dialog) =>
+      dialog.textContent?.includes("Commit failed"),
+    );
+
+  const dismiss = Array.from(failure()!.querySelectorAll("button")).find(
+    (button) => button.textContent === "Dismiss",
+  )!;
+
+  await act(async () => dismiss.click());
+  await act(async () => root.render(null));
+  await render();
+
+  expect(failure()).toBeUndefined();
+
+  await act(async () => fail());
+  expect(failure()).toBeDefined();
+  expect(draft().message).toBe("Existing draft");
+});

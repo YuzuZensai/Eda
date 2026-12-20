@@ -146,7 +146,7 @@ export function useDirectPush(repositoryId: string, autoStart: boolean, tag?: Pu
           return fail(pushed.error);
         }
 
-        setMessage(pushed.value || t("directPush.pushCompleted"));
+        setMessage(t("directPush.pushCompleted"));
         setNeedsAuth(false);
         await useRepositoryStore.getState().syncFromDisk();
         return;
@@ -190,7 +190,8 @@ export function useDirectPush(repositoryId: string, autoStart: boolean, tag?: Pu
       }
 
       setPreview(null);
-      setMessage(result.value || t("directPush.pushCompleted"));
+      setMessage(t("directPush.pushCompleted"));
+
       await useRepositoryStore.getState().syncFromDisk();
     } catch {
       if (current()) setError(t("directPush.couldNotCompletePushTryAgain"));

@@ -2,15 +2,9 @@ import { errorMessage } from "@shared/errors";
 import { t, type MessageKey } from "@shared/i18n";
 import type { TransportCredentials } from "@shared/integrations/remotes";
 import { useState } from "react";
-import {
-  Button,
-  CodeBlock,
-  Disclosure,
-  ErrorDialog,
-  Field,
-  Input,
-} from "../../components/ui/index";
+import { Button, Disclosure, ErrorDialog, Field, Input } from "../../components/ui/index";
 
+import { GitOutput } from "./GitOutput";
 import { useOperationRecords } from "../../hooks/useOperationRecords";
 
 interface CredentialFieldsProps {
@@ -83,10 +77,12 @@ export function TransferProgress({
   repositoryId,
   kindKey,
   showDetails = true,
+  label,
 }: {
   repositoryId?: string;
   kindKey: MessageKey;
   showDetails?: boolean;
+  label?: string;
 }) {
   const { records } = useOperationRecords();
   const [error, setError] = useState<string | null>(null);
@@ -98,17 +94,19 @@ export function TransferProgress({
       item.cancellable,
   );
 
-  return (
-    <div
-      role={showDetails ? "status" : undefined}
-      className="space-y-2 text-xs text-text-secondary"
-    >
-      {showDetails && <p>{record?.message ?? t("transportFields.preparingOperation")}</p>}
+  const phase = record?.output
+    .match(
+      /(?:Receiving objects|Resolving deltas|Counting objects|Compressing objects|Writing objects|Updating files):\s*\d+%/gi,
+    )
+    ?.at(-1);
 
-      {showDetails && record?.output && (
-        <CodeBlock label={t("transportFields.transferOutput")} wrap className="max-h-32">
-          {record.output}
-        </CodeBlock>
+  return (
+    <div className="space-y-2 text-xs text-text-secondary">
+      {showDetails && (
+        <p role="status">
+          {label ?? record?.message ?? t("transportFields.preparingOperation")}
+          {phase && " · " + phase}
+        </p>
       )}
 
       {record && (
@@ -123,6 +121,8 @@ export function TransferProgress({
           {t("common.cancelOperation")}
         </Button>
       )}
+
+      {showDetails && record?.output && <GitOutput output={record.output} />}
 
       {error && <ErrorDialog onDismiss={() => setError(null)}>{error}</ErrorDialog>}
     </div>

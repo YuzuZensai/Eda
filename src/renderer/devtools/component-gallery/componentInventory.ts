@@ -453,6 +453,7 @@ export const COMPONENT_GROUPS: {
       "BackgroundFetchPanel",
       "DirectFetchActions",
       "DirectPush",
+      "GitOutput",
       "HttpsAuthenticationDialog",
       "RemoteConfiguration",
       "RepositorySyncActions",

@@ -9,11 +9,13 @@ import {
   SettingsIcon as Settings,
   TagIcon as Tag,
 } from "../../components/ui/icons";
+import { ACTION_FEEDBACK } from "../../motion";
 import { useRef, useState } from "react";
 import { useRepositoryStore } from "../../stores/repository-store";
 import { openSettings } from "../../stores/shell-store";
 import { Button, ErrorDialog, MenuItem, AnchoredPopover } from "../../components/ui/index";
 import { GitHubSignInDialog } from "../connections/GitHubSignInDialog";
+import { TransferProgress } from "./TransportFields";
 import { useDirectFetch, type FetchOptions } from "./hooks/useDirectFetch";
 
 export function DirectFetchActions({
@@ -30,6 +32,7 @@ export function DirectFetchActions({
   );
   const action = useDirectFetch(repositoryId);
   const [menu, setMenu] = useState(false);
+  const [hideProgress, setHideProgress] = useState(true);
   const [showError, setShowError] = useState(false);
   const trigger = useRef<HTMLButtonElement>(null);
 
@@ -38,11 +41,15 @@ export function DirectFetchActions({
     credentials?: TransportCredentials,
     options?: FetchOptions,
   ) => {
+    setHideProgress(true);
+
+    const show = setTimeout(() => setHideProgress(false), ACTION_FEEDBACK.minimumPending);
     onBusyChange(true);
 
     try {
       await action.fetch(remote, credentials, options);
     } finally {
+      clearTimeout(show);
       onBusyChange(false);
     }
   };
@@ -113,28 +120,33 @@ export function DirectFetchActions({
                   {t(deepen === "all" ? "shallow.unshallow" : "shallow.deepen")}
                 </MenuItem>
               ))}
-            {action.remotes.map((remote) => (
-              <MenuItem
-                key={remote.name}
-                onClick={() => {
-                  setMenu(false);
-                  void fetch(remote.name);
-                }}
-              >
-                <RefreshCw size={13} className="shrink-0" aria-hidden="true" />
-                {t("directFetchActions.fetchRemote", { name: remote.name })}
-              </MenuItem>
-            ))}
 
-            <MenuItem
-              onClick={() => {
-                setMenu(false);
-                void fetch(null);
-              }}
-            >
-              <RefreshCw size={13} className="shrink-0" aria-hidden="true" />
-              {t("directFetchActions.fetchAllRemotes")}
-            </MenuItem>
+            {action.remotes.length > 1 && (
+              <>
+                {action.remotes.map((remote) => (
+                  <MenuItem
+                    key={remote.name}
+                    onClick={() => {
+                      setMenu(false);
+                      void fetch(remote.name);
+                    }}
+                  >
+                    <RefreshCw size={13} className="shrink-0" aria-hidden="true" />
+                    {t("directFetchActions.fetchRemote", { name: remote.name })}
+                  </MenuItem>
+                ))}
+
+                <MenuItem
+                  onClick={() => {
+                    setMenu(false);
+                    void fetch(null);
+                  }}
+                >
+                  <RefreshCw size={13} className="shrink-0" aria-hidden="true" />
+                  {t("directFetchActions.fetchAllRemotes")}
+                </MenuItem>
+              </>
+            )}
 
             <MenuItem
               onClick={() => {
@@ -145,6 +157,8 @@ export function DirectFetchActions({
               <Tag size={13} className="shrink-0" aria-hidden="true" />
               {t("directFetchActions.fetchAllTags")}
             </MenuItem>
+
+            <hr className="my-1 border-border-subtle" />
 
             <MenuItem
               onClick={() => {
@@ -168,6 +182,27 @@ export function DirectFetchActions({
           </AnchoredPopover>
         )}
       </div>
+
+      {action.busy && !hideProgress && (
+        <AnchoredPopover
+          role="dialog"
+          aria-label={t("directFetchActions.fetching")}
+          anchorRef={trigger}
+          placement="bottom-start"
+          onClose={() => setHideProgress(true)}
+          className="w-80 p-3"
+        >
+          <TransferProgress
+            kindKey="main.remoteService.fetchRemotes"
+            repositoryId={repositoryId}
+            label={
+              action.activeRemote
+                ? t("directFetchActions.target", { name: action.activeRemote })
+                : t("directFetchActions.fetching")
+            }
+          />
+        </AnchoredPopover>
+      )}
 
       <span role="status" className="sr-only">
         {action.busy ? t("directFetchActions.fetching") : (action.error ?? action.message)}

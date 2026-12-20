@@ -1,4 +1,4 @@
-import { fillInput } from "../../../helpers/form-controls";
+import { chooseOption, fillInput } from "../../../helpers/form-controls";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { deferred } from "../../../helpers/deferred";
@@ -450,4 +450,34 @@ it("keeps a repository chosen while the completed clone refreshes the list", asy
   await act(async () => refreshed.resolve());
   expect(selectRepository).not.toHaveBeenCalled();
   expect(onClose).not.toHaveBeenCalled();
+});
+
+it("sends only the active history limit when switching from a commit count to a date", async () => {
+  await act(async () => root.render(<CloneRepositoryDialog onClose={onClose} />));
+  await act(async () => button("team/eda").click());
+
+  const control = (label: string) =>
+    [...document.querySelectorAll("label")].find((item) => item.textContent === label)?.control ??
+    null;
+
+  const history = control("History")!;
+  expect(control("History depth in commits")).toBeNull();
+
+  await chooseOption(history, "Last N commits");
+  expect(button("Clone repository").disabled).toBe(true);
+
+  await fillInput(document.querySelector<HTMLInputElement>('input[type="number"]')!, "25");
+  await chooseOption(history, "Since a date");
+
+  expect(control("History depth in commits")).toBeNull();
+  expect(button("Clone repository").disabled).toBe(true);
+
+  await fillInput(document.querySelector<HTMLInputElement>('input[type="date"]')!, "2025-06-01");
+  await act(async () => button("Clone repository").click());
+
+  expect(clone).toHaveBeenCalledOnce();
+
+  const request = clone.mock.calls[0]![0];
+  expect(request).toMatchObject({ since: "2025-06-01" });
+  expect(request).not.toHaveProperty("depth");
 });

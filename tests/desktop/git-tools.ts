@@ -502,6 +502,7 @@ try {
     .getByRole("textbox", { name: "Commit title", exact: true })
     .fill("One-off hook bypass");
   await page.getByText("Commit options", { exact: true }).click();
+  await page.getByText("Advanced", { exact: true }).click();
   await button(page, "Commit once without pre-commit and commit-msg hooks").click();
   await expect.poll(() => git("log", "-1", "--format=%s")).toBe("One-off hook bypass");
 

@@ -23,6 +23,7 @@ export function useDirectFetch(repositoryId: string) {
   const [githubAuthentication, setGitHubAuthentication] = useState<string | null>(null);
   const [githubAccessDenied, setGitHubAccessDenied] = useState(false);
   const [remotes, setRemotes] = useState<RemoteSummary[]>([]);
+  const [activeRemote, setActiveRemote] = useState("");
   const [retryOptions, setRetryOptions] = useState<FetchOptions>({});
 
   const fetch = async (
@@ -75,6 +76,9 @@ export function useDirectFetch(repositoryId: string) {
           : inspected.value.remotes.filter((item) => item.name === remote);
       for (const destination of destinations) {
         if (!current()) return false;
+
+        setActiveRemote(destination.name);
+
         const result = await window.eda.remotes.fetch({
           repositoryId,
           remote: destination.name,
@@ -114,6 +118,7 @@ export function useDirectFetch(repositoryId: string) {
       if (current()) setError(t("useDirectFetch.couldNotCompleteFetchTryAgain"));
       return false;
     } finally {
+      if (current()) setActiveRemote("");
       await operation.finish();
       if (current()) await useRepositoryStore.getState().syncFromDisk();
     }
@@ -121,6 +126,7 @@ export function useDirectFetch(repositoryId: string) {
   };
   return {
     fetch,
+    activeRemote,
     busy,
     error,
     setError,

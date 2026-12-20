@@ -224,8 +224,8 @@ try {
   await page.getByRole("button", { name: "Commit", exact: true }).click();
   await waitForOperation(page, "Commit", "failed");
   await page
-    .getByRole("dialog", { name: "Could not complete the action", exact: true })
-    .getByRole("button", { name: "Dismiss", exact: true })
+    .getByRole("dialog", { name: "Commit failed" })
+    .getByRole("button", { name: "View in Activity" })
     .click();
   assert.equal(await draft.inputValue(), "Keep failed draft");
 
@@ -238,9 +238,30 @@ try {
   assert.doesNotMatch(JSON.stringify(records), /private-test-secret/);
   assert.match(JSON.stringify(records), /redacted/);
 
-  await page.getByRole("tab", { name: "Activity", exact: true }).click();
-  await page.getByText("failed", { exact: true }).first().click();
+  await page
+    .getByText("Show Git output", { exact: true })
+    .filter({ visible: true })
+    .first()
+    .waitFor();
+
+  assert.equal(await page.getByText(/token=\[redacted\]/).isVisible(), false);
+
+  await page
+    .getByText("Show Git output", { exact: true })
+    .filter({ visible: true })
+    .first()
+    .click();
   await page.getByText(/token=\[redacted\]/).waitFor();
+
+  const settings = page.getByRole("button", { name: "Settings", exact: true });
+
+  await settings.click();
+  await page.getByRole("navigation", { name: "Settings sections" }).waitFor();
+  await settings.click();
+  await draft.waitFor();
+
+  assert.equal(await draft.inputValue(), "Keep failed draft");
+  assert.equal(await page.getByRole("dialog", { name: "Commit failed" }).count(), 0);
 
   const beforeCancel = git("rev-parse", "HEAD");
   const indexBeforeCancel = git("ls-files", "--stage", "-z");
@@ -255,6 +276,13 @@ try {
   await waitForOperation(page, "Commit", "running");
   await page.getByRole("tab", { name: "Activity", exact: true }).click();
   await page.getByText("running", { exact: true }).first().click();
+
+  await page
+    .locator(".activity-records > details")
+    .filter({ hasText: "running" })
+    .getByText("Show Git output", { exact: true })
+    .first()
+    .click();
   await page.getByText(/Waiting in fixture hook/).waitFor();
   await page.getByRole("button", { name: "Cancel operation", exact: true }).click();
   await waitForOperation(page, "Commit", "interrupted");

@@ -521,7 +521,8 @@ try {
   const runningFetch = page
     .locator("details")
     .filter({ has: page.locator("summary", { hasText: /running.*Fetch remotes/ }) });
-  await runningFetch.locator("summary").click();
+
+  await runningFetch.locator(":scope > summary").click();
   await runningFetch.getByRole("button", { name: "Cancel operation", exact: true }).click();
   await page
     .getByRole("button", { name: "Fetch", exact: true })

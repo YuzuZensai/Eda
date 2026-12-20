@@ -39,6 +39,16 @@ export function CommitBox({ pending = false }: { pending?: boolean }) {
   const status = useRepositoryStore((state) => state.status);
   const writing = useRepositoryStore((state) => state.writing);
   const writeError = useRepositoryStore((state) => state.writeError);
+  const operation = useRepositoryStore((state) => state.writeOperation);
+
+  const failedCommit =
+    operation === "operations.commit" && writeError && writeError.kind !== "cancelled";
+
+  const dismiss = (activityTarget: string | null = null) => {
+    if (useRepositoryStore.getState().writeError === writeError)
+      useRepositoryStore.setState({ writeError: null, activityTarget });
+  };
+
   const commitNotice = useRepositoryStore((state) => state.commitNotice);
 
   const {
@@ -197,10 +207,6 @@ export function CommitBox({ pending = false }: { pending?: boolean }) {
                 </div>
               </div>
 
-              <TextButton disabled={!canCommit} onClick={() => void submit(false, true)}>
-                {t("commitBox.skipHooks")}
-              </TextButton>
-
               <TextButton
                 disabled={messageDisabled || writing || amendLoading}
                 onClick={() => setHistoryOwner(owner)}
@@ -231,6 +237,13 @@ export function CommitBox({ pending = false }: { pending?: boolean }) {
                   ))}
                 </Select>
               </label>
+
+              <Disclosure title={t("commitBox.advanced")}>
+                <TextButton disabled={!canCommit} onClick={() => void submit(false, true)}>
+                  {t("commitBox.skipHooks")}
+                </TextButton>
+              </Disclosure>
+
               {templateMessage && <p role="status">{templateMessage}</p>}
             </div>
           </Disclosure>
@@ -292,85 +305,109 @@ Co-authored-by: ${coauthorName.trim()} <${coauthorEmail.trim()}>`,
             </Dialog>
           )}
 
-          <div className="flex min-w-0 items-center gap-3 text-xs text-text-tertiary">
-            {preview ? (
-              <span
-                className="flex min-w-0 items-center gap-1.5"
-                title={`${preview.author.name} <${preview.author.email}>`}
-                tabIndex={0}
-                aria-label={t("commitBox.commitIdentity", {
-                  name: preview.author.name,
-                  email: preview.author.email,
-                })}
-              >
-                <IdentityIcon size={14} aria-hidden="true" />
-                <span className="truncate">{preview.author.name}</span>
-              </span>
-            ) : (
-              <Skeleton className="w-20" />
+          <div className="app-surface-panel sticky bottom-0 z-10 flex flex-col gap-2 border-t border-border-subtle py-2">
+            <div className="flex min-w-0 items-center gap-3 text-xs text-text-tertiary">
+              {preview ? (
+                <span
+                  className="flex min-w-0 items-center gap-1.5"
+                  title={`${preview.author.name} <${preview.author.email}>`}
+                  tabIndex={0}
+                  aria-label={t("commitBox.commitIdentity", {
+                    name: preview.author.name,
+                    email: preview.author.email,
+                  })}
+                >
+                  <IdentityIcon size={14} aria-hidden="true" />
+                  <span className="truncate">{preview.author.name}</span>
+                </span>
+              ) : (
+                <Skeleton className="w-20" />
+              )}
+
+              {preview && (
+                <span
+                  className="ml-auto flex shrink-0 items-center gap-1.5"
+                  title={preview.signing}
+                  tabIndex={0}
+                  aria-label={t("commitBox.commitSigning", { signing: preview.signing })}
+                >
+                  {!preview.signingEnabled ? (
+                    <ShieldOff size={14} aria-hidden="true" />
+                  ) : (
+                    <KeyRound size={14} aria-hidden="true" />
+                  )}
+
+                  <span>{preview.signing.split(", ")[0]}</span>
+                </span>
+              )}
+            </div>
+
+            {previewError && (
+              <ErrorDialog title={t("commitBox.commitPreviewUnavailable")}>
+                {previewError}
+              </ErrorDialog>
             )}
 
-            {preview && (
-              <span
-                className="ml-auto flex shrink-0 items-center gap-1.5"
-                title={preview.signing}
-                tabIndex={0}
-                aria-label={t("commitBox.commitSigning", { signing: preview.signing })}
+            {writeError && (
+              <ErrorDialog
+                {...(failedCommit ? { title: t("commitBox.failed") } : {})}
+                onDismiss={() => dismiss()}
+                actions={
+                  writeError.operationId && (
+                    <Button size="sm" onClick={() => dismiss(writeError.operationId)}>
+                      {t(
+                        writeError.text?.key === "commitBox.hookStopped"
+                          ? "commitBox.viewCheck"
+                          : "commitBox.viewActivity",
+                      )}
+                    </Button>
+                  )
+                }
               >
-                {!preview.signingEnabled ? (
-                  <ShieldOff size={14} aria-hidden="true" />
-                ) : (
-                  <KeyRound size={14} aria-hidden="true" />
+                {failedCommit && writeError.text?.key === "main.git.errorMapping.theOperationFailed"
+                  ? t("commitBox.draftPreserved")
+                  : errorMessage(writeError)}
+
+                {failedCommit && writeError.text?.key === "commitBox.hookStopped" && (
+                  <span className="mt-1 block text-text-secondary">
+                    {t("commitBox.retainedCheck", { staged })}
+                  </span>
                 )}
 
-                <span>{preview.signing.split(", ")[0]}</span>
-              </span>
+                {errorAction(writeError) && (
+                  <span className="mt-0.5 block text-text-tertiary">{errorAction(writeError)}</span>
+                )}
+              </ErrorDialog>
             )}
+
+            {commitNotice && (
+              <p role="status" className="text-xs text-git-modified">
+                {commitNotice}
+              </p>
+            )}
+
+            <div className="flex flex-wrap justify-end gap-2">
+              <Button
+                variant="primary"
+                size="sm"
+                disabled={!canCommit}
+                busy={writing || amendLoading}
+                title={t("commitBox.commitCtrlEnter")}
+                onClick={() => void submit()}
+              >
+                {amend ? t("commitBox.amendCommit") : t("commitBox.commit")}
+              </Button>
+
+              <Button
+                size="sm"
+                disabled={!canCommit || !status?.branch || status.branch.detached}
+                onClick={() => void submit(true)}
+                title={t("commitBox.commitLocallyThenPushToTheCurrentBranchSUpstream")}
+              >
+                {amend ? t("commitBox.amendAndPush") : t("commitBox.commitAndPush")}
+              </Button>
+            </div>
           </div>
-
-          {previewError && (
-            <ErrorDialog title={t("commitBox.commitPreviewUnavailable")}>
-              {previewError}
-            </ErrorDialog>
-          )}
-
-          {writeError && (
-            <ErrorDialog>
-              {errorMessage(writeError)}
-              {errorAction(writeError) && (
-                <span className="mt-0.5 block text-text-tertiary">{errorAction(writeError)}</span>
-              )}
-            </ErrorDialog>
-          )}
-
-          {commitNotice && (
-            <p role="status" className="text-xs text-git-modified">
-              {commitNotice}
-            </p>
-          )}
-
-          <div className="flex flex-wrap justify-end gap-2">
-            <Button
-              variant="primary"
-              size="sm"
-              disabled={!canCommit}
-              busy={writing || amendLoading}
-              title={t("commitBox.commitCtrlEnter")}
-              onClick={() => void submit()}
-            >
-              {amend ? t("commitBox.amendCommit") : t("commitBox.commit")}
-            </Button>
-
-            <Button
-              size="sm"
-              disabled={!canCommit || !status?.branch || status.branch.detached}
-              onClick={() => void submit(true)}
-              title={t("commitBox.commitLocallyThenPushToTheCurrentBranchSUpstream")}
-            >
-              {amend ? t("commitBox.amendAndPush") : t("commitBox.commitAndPush")}
-            </Button>
-          </div>
-
           {pushRequest > 0 && repositoryId && (
             <DirectPush key={pushRequest} repositoryId={repositoryId} afterCommit />
           )}

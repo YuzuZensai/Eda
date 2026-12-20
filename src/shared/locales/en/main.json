@@ -137,7 +137,7 @@
   "main.git.errorMapping.fetchAndReviewTheDestinationHistoryForThe": "Fetch and review the destination history. For the current branch’s upstream, use Pull to choose merge or rebase. A rejected update is not permission to overwrite remote history.",
   "main.git.errorMapping.gitCouldNotSignThisChangeWithTheSelectedKey": "Git could not sign this change with the selected key.",
   "main.git.errorMapping.gitRefusedToWriteItsConfigurationFile": "Git refused to write its configuration file.",
-  "main.git.errorMapping.ifThisKeepsHappeningTheFullGitOutputIsInEdaSLog": "If this keeps happening, the full Git output is in Eda's log.",
+  "main.git.errorMapping.ifThisKeepsHappeningTheFullGitOutputIsInEdaSLog": "Check the command output for details before retrying.",
   "main.git.errorMapping.inspectConflictingTags": "Inspect the local and remote tags before deciding which to keep.",
   "main.git.errorMapping.isNotAGitRepository": "{repositoryPath} is not a Git repository.",
   "main.git.errorMapping.itMayHaveBeenMovedOrDeletedRemoveItFromEdaOrOpenADifferentFolder": "It may have been moved or deleted. Remove it from Eda, or open a different folder.",

@@ -62,7 +62,12 @@ beforeEach(async () => {
   useRepositoryStore.setState({ writing: false });
   vi.spyOn(useRepositoryStore.getState(), "syncFromDisk").mockResolvedValue();
   preparePush.mockReset().mockResolvedValue(ok(preview));
-  push.mockReset().mockResolvedValue(ok("Push completed."));
+  push
+    .mockReset()
+    .mockResolvedValue(
+      ok("To https://example.test/origin\n=\trefs/heads/main:refs/heads/main\t[up to date]\nDone"),
+    );
+
   vi.stubGlobal("eda", {
     remotes: { inspect: vi.fn().mockResolvedValue(ok(inspected)), preparePush, push },
     operations: { list: vi.fn(async () => ok([])) },
