@@ -10,6 +10,7 @@ import {
 } from "@shared/workflows/gitflow";
 import type { PushPreview } from "@shared/integrations/remotes";
 import {
+  Button,
   Checkbox,
   Disclosure,
   Field,
@@ -20,7 +21,15 @@ import {
 } from "../../components/ui/index";
 import { useRepositoryRead } from "../../repository/hooks/useRepositoryRead";
 
-export function GitflowTools({ id, onChange }: { id: string; onChange: () => void }) {
+export function GitflowTools({
+  id,
+  onChange,
+  onClose,
+}: {
+  id: string;
+  onChange: () => void;
+  onClose: () => void;
+}) {
   const state = useRepositoryRead(window.eda.repository.flowState, id);
   const [config, setConfig] = useState<FlowConfig>({
     production: "main",
@@ -83,6 +92,26 @@ export function GitflowTools({ id, onChange }: { id: string; onChange: () => voi
       setBusy(false);
     }
   };
+
+  const configField = (key: keyof FlowConfig) => (
+    <Field
+      key={key}
+      label={
+        key === "production" || key === "development"
+          ? t(`flow.${key}`)
+          : t("flow.prefix", { kind: t(`flow.${key}`) })
+      }
+    >
+      {(field) => (
+        <Input
+          {...field}
+          value={config[key]}
+          onChange={(e) => setConfig({ ...config, [key]: e.target.value })}
+        />
+      )}
+    </Field>
+  );
+
   const reviewed = state.value?.pending ?? plan;
   return (
     <div className="space-y-2">
@@ -98,27 +127,25 @@ export function GitflowTools({ id, onChange }: { id: string; onChange: () => voi
         <fieldset disabled={busy} className="space-y-2">
           {!state.value.config ? (
             <>
-              {(["production", "development", ...flowKinds] as const).map((key) => (
-                <Field
-                  key={key}
-                  label={
-                    key === "production" || key === "development"
-                      ? t(`flow.${key}`)
-                      : t("flow.prefix", { kind: t(`flow.${key}`) })
-                  }
+              <div className="grid grid-cols-2 gap-3">
+                {configField("production")}
+                {configField("development")}
+              </div>
+
+              <Disclosure title={t("flow.advanced")}>{flowKinds.map(configField)}</Disclosure>
+
+              <div className="app-surface-panel sticky bottom-0 flex justify-end gap-2 border-t border-border-subtle py-3">
+                <Button variant="quiet" onClick={onClose}>
+                  {t("common.cancel")}
+                </Button>
+
+                <Button
+                  variant="primary"
+                  onClick={() => void change({ kind: "configure", config })}
                 >
-                  {(field) => (
-                    <Input
-                      {...field}
-                      value={config[key]}
-                      onChange={(e) => setConfig({ ...config, [key]: e.target.value })}
-                    />
-                  )}
-                </Field>
-              ))}
-              <TextButton onClick={() => void change({ kind: "configure", config })}>
-                {t("flow.configure")}
-              </TextButton>
+                  {t("flow.configure")}
+                </Button>
+              </div>
             </>
           ) : (
             <>

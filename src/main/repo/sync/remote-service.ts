@@ -11,6 +11,7 @@ import type { Identity } from "@shared/identity/identity";
 import { isGitHubHttps } from "@shared/integrations/github";
 import type {
   LfsAction,
+  LfsResult,
   HttpsHelper,
   CloneRequest,
   FetchRequest,
@@ -49,6 +50,8 @@ import type { IdentityRepository } from "../../persistence/identity-repository";
 import type { GitLabSelfHostedAuth } from "../../providers/gitlab-self-hosted-auth";
 import type { GitLabAuth } from "../../providers/gitlab-auth";
 import type { GitHubAuth } from "../../providers/github-auth";
+import { parsePrunePreview } from "../../git/operations/lfs-prune";
+import { redactDiagnostic } from "@shared/diagnostics";
 import { PreviewStore } from "../preview-store";
 import type { RepositoryManager } from "../lifecycle/repository-manager";
 import type { RepositoryWriter } from "../working-tree/repository-writer";
@@ -64,6 +67,14 @@ interface PreparedPush {
 
 export class RemoteService {
   private readonly remotes: GitRemotes;
+
+  private readonly cleanups = new PreviewStore<{
+    id: string;
+    cwd: string;
+    profileId: string;
+    objects: string[];
+  }>();
+
   private readonly pushes = new PreviewStore<PreparedPush>(20);
   private readonly primaryFetchUrls = new Map<
     string,
@@ -577,38 +588,80 @@ export class RemoteService {
 
   lfs(id: string, action: LfsAction) {
     const operation = t("lfs.title");
-    return this.writer.remoteOperation(
+
+    return this.writer.remoteOperation<LfsResult>(
       id,
       operation,
       async (cwd, identity) => {
         if (this.git.trust && !(await this.git.trust.checked(cwd)).trusted)
           throw remoteError(errorText("lfs.requiresTrust"));
         const opts = { cwd, operation, maxStdoutBytes: 1024 * 1024, maxStderrBytes: 256 * 1024 };
+        const report = ({ stdout }: { stdout: string }) => ({ output: redactDiagnostic(stdout) });
+
         const version = await this.git.exec(["lfs", "version"], opts);
         if (!version.stdout.startsWith("git-lfs/"))
           throw remoteError(errorText("gitDiagnostics.lfsMissing"));
         if (action.kind === "install")
-          return (await this.git.exec(["lfs", "install", "--local"], opts)).stdout;
+          return report(await this.git.exec(["lfs", "install", "--local"], opts));
+
         if ("pattern" in action) {
           await workingFilePath(cwd, ".gitattributes", operation);
           assertRepositoryPath(action.pattern, operation);
           if (/^[!-]|[\r\n]/.test(action.pattern)) throw remoteError(errorText("lfs.invalid"));
           const output = await this.git.exec(["lfs", action.kind, "--", action.pattern], opts);
           await this.git.stage(cwd, [".gitattributes"]);
-          return output.stdout;
+
+          return report(output);
         }
-        if (!("remote" in action))
-          return (
-            await this.git.exec(
-              [
-                "lfs",
-                "prune",
-                "--verbose",
-                ...(action.kind === "previewPrune" ? ["--dry-run"] : []),
-              ],
-              opts,
+
+        if (!("remote" in action)) {
+          const previous = action.kind === "prune" ? this.cleanups.get(action.token) : undefined;
+
+          if (action.kind === "prune") {
+            this.cleanups.delete(action.token);
+
+            if (
+              !previous ||
+              previous.cwd !== cwd ||
+              previous.id !== id ||
+              previous.profileId !== identity.id
             )
-          ).stdout;
+              throw remoteError(errorText("lfs.previewChanged"));
+          }
+
+          const result = await this.git.exec(["lfs", "prune", "--verbose", "--dry-run"], {
+            ...opts,
+            env: { overrides: { GIT_LFS_FORCE_PROGRESS: "1" } },
+          });
+          const parsed = parsePrunePreview(result.stdout);
+
+          if (action.kind === "prune") {
+            if (
+              !previous ||
+              !parsed ||
+              !parsed.objects.length ||
+              previous.objects.length !== parsed.objects.length ||
+              previous.objects.some((oid, index) => oid !== parsed.objects[index])
+            )
+              throw remoteError(errorText("lfs.previewChanged"));
+
+            return report(await this.git.exec(["lfs", "prune", "--verbose"], opts));
+          }
+
+          const response = report(result);
+
+          if (!parsed) return response;
+          if (!parsed.objects.length) return { ...response, preview: { count: 0 } };
+
+          const token = randomUUID();
+          this.cleanups.set(token, { id, cwd, profileId: identity.id, objects: parsed.objects });
+
+          return {
+            ...response,
+            preview: { count: parsed.objects.length, size: parsed.size, token },
+          };
+        }
+
         remoteName(action.remote);
         const url = await this.remotes.destination(cwd, action.remote, action.kind === "push");
         const transport = this.transport(
@@ -621,21 +674,23 @@ export class RemoteService {
           assertRepositoryPath(action.path, operation);
           // The locking API is optional, even for servers that support object transfers.
           await this.git.exec(["lfs", "locks", "--limit=1", "--remote=" + action.remote], options);
-          return (
+
+          return report(
             await this.git.exec(
               ["lfs", action.kind, "--remote=" + action.remote, "--", action.path],
               options,
-            )
-          ).stdout;
+            ),
+          );
         }
         if (action.kind === "locks")
-          return (
+          return report(
             await this.git.exec(
-              ["lfs", "locks", "--limit=100", "--remote=" + action.remote],
+              ["lfs", "locks", "--json", "--limit=100", "--remote=" + action.remote],
               options,
-            )
-          ).stdout;
-        return (
+            ),
+          );
+
+        return report(
           await this.git.exec(
             ["lfs", action.kind, action.remote, ...(action.kind === "push" ? ["HEAD"] : [])],
             {
@@ -646,8 +701,8 @@ export class RemoteService {
                 overrides: { ...transport.env?.overrides, GIT_LFS_FORCE_PROGRESS: "1" },
               },
             },
-          )
-        ).stdout;
+          ),
+        );
       },
       "lfs.title",
     );

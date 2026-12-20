@@ -3,6 +3,7 @@ import type { FlowAction, FlowState, FlowPlan } from "./workflows/gitflow";
 import type { TerminalTab, TerminalFrame } from "./repository/terminal";
 import type {
   LfsAction,
+  LfsResult,
   CloneRequest,
   FetchRequest,
   PushPreview,
@@ -538,7 +539,7 @@ export interface EdaApi {
       path: string,
       action: "create" | "delete" | "editor" | "reveal",
     ): Promise<Result<void>>;
-    lfs(id: string, action: LfsAction): Promise<Result<string>>;
+    lfs(id: string, action: LfsAction): Promise<Result<LfsResult>>;
     changeSubmodule(id: string, action: SubmoduleAction): Promise<Result<void>>;
     flowState(id: string): Promise<Result<FlowState>>;
     gitflow(id: string, action: FlowAction): Promise<Result<FlowPlan | null>>;

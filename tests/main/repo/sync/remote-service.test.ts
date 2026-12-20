@@ -239,7 +239,11 @@ it("lists server locks, locks and unlocks an owned file, and reports an unsuppor
   try {
     await run(["config", "lfs.url", locks.url]);
     await service.lfs(client.id, { kind: "lock", remote: "origin", path: "file.txt" });
-    expect(await service.lfs(client.id, { kind: "locks", remote: "origin" })).toContain("file.txt");
+
+    expect((await service.lfs(client.id, { kind: "locks", remote: "origin" })).output).toContain(
+      "file.txt",
+    );
+
     await service.lfs(client.id, { kind: "unlock", remote: "origin", path: "file.txt" });
     expect(locks.isLocked()).toBe(false);
     locks.disable();
@@ -272,8 +276,35 @@ it("initializes LFS locally, stages and removes tracking patterns and transfers 
   ).toBe("asset");
   await service.lfs(client.id, { kind: "fetch", remote: "origin" });
   await service.lfs(client.id, { kind: "pull", remote: "origin" });
-  await service.lfs(client.id, { kind: "previewPrune" });
-  await service.lfs(client.id, { kind: "prune" });
+
+  const directory = join(client.path, ".git", "lfs", "objects", "aa", "aa");
+  await mkdir(directory, { recursive: true });
+  const orphan = join(directory, "a".repeat(64));
+  await writeFile(orphan, "orphan");
+
+  const preview = async () => {
+    const { preview } = await service.lfs(client.id, { kind: "previewPrune" });
+
+    if (!preview || !("token" in preview)) throw new Error("Expected a complete LFS preview");
+
+    return preview;
+  };
+
+  const initial = await preview();
+  expect(initial.count).toBe(1);
+
+  await writeFile(join(directory, "aaaa" + "b".repeat(60)), "second orphan");
+  await expect(service.lfs(client.id, { kind: "prune", token: initial.token })).rejects.toThrow();
+  expect(await readFile(orphan, "utf8")).toBe("orphan");
+
+  const updated = await preview();
+  expect(updated.count).toBe(2);
+
+  await service.lfs(client.id, { kind: "prune", token: updated.token });
+
+  await expect(readFile(orphan)).rejects.toMatchObject({ code: "ENOENT" });
+  await expect(service.lfs(client.id, { kind: "prune", token: updated.token })).rejects.toThrow();
+
   await service.lfs(client.id, { kind: "untrack", pattern: "*.bin" });
   expect(await source.run(["show", ":.gitattributes"], client.path)).not.toContain("*.bin");
 });

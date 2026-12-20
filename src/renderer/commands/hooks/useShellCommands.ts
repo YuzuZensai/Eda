@@ -128,6 +128,11 @@ export function useShellCommands(navigation: ShellNavigation) {
             case "repository.compare":
               useRepositoryStore.getState().compareRevisions();
               break;
+            case "repository.worktrees":
+            case "repository.gitflow":
+            case "repository.lfs":
+            case "repository.sparse":
+            case "repository.submodules":
             case "repository.references":
             case "repository.graph":
             case "repository.recovery":

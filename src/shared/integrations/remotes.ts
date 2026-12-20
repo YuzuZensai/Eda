@@ -79,8 +79,14 @@ export interface PushPreview {
   mode: PushMode;
 }
 
+export interface LfsResult {
+  output: string;
+  preview?: { count: 0 } | { count: number; size: string; token: string };
+}
+
 export type LfsAction =
-  | { kind: "install" | "previewPrune" | "prune" }
+  | { kind: "install" | "previewPrune" }
+  | { kind: "prune"; token: string }
   | { kind: "track" | "untrack"; pattern: string }
   | { kind: "fetch" | "pull" | "push" | "locks"; remote: string }
   | { kind: "lock" | "unlock"; remote: string; path: string };

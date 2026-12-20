@@ -1,3 +1,4 @@
+import { repositoryTools } from "../commands/shell-commands";
 import { WorktreesDialog } from "../features/repositories/WorktreesDialog";
 import { useAppStore } from "../stores/app-store";
 import type { ComponentType } from "react";
@@ -26,12 +27,21 @@ const DIALOGS: Partial<Record<CommandDialog["kind"], ComponentType<DialogProps>>
 };
 
 export function WorkspaceDialogs({ command, ...props }: DialogProps & { command: CommandDialog }) {
+  const tool = repositoryTools.find((item) => item.id === command.kind);
   const repository = useAppStore((s) =>
-    command.kind === "repository.worktrees"
-      ? s.repositories.find((r) => r.id === props.repositoryId)
-      : undefined,
+    tool ? s.repositories.find((r) => r.id === props.repositoryId) : undefined,
   );
-  if (repository) return <WorktreesDialog repository={repository} onClose={props.onClose} />;
+
+  if (repository && tool)
+    return (
+      <WorktreesDialog
+        key={props.repositoryId}
+        initialTool={tool.id}
+        repository={repository}
+        onClose={props.onClose}
+      />
+    );
+
   const Content = DIALOGS[command.kind];
   if (Content) return <Content key={props.repositoryId} {...props} />;
 

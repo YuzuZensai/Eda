@@ -115,7 +115,15 @@ try {
   await expect(globe).toBeInViewport({ ratio: 1 });
 
   const overview = page.getByLabel("Repository overview", { exact: true });
-  const tools = page.getByRole("dialog", { name: "Worktrees", exact: true });
+  const tools = page
+    .getByRole("dialog")
+    .filter({ has: page.getByRole("navigation", { name: "Repository tools" }) });
+
+  const selectTool = async (name: string) => {
+    await button(tools, name).click();
+    await expect(tools).toHaveAccessibleName(name);
+  };
+
   const openTools = () => button(overview, "Worktrees").click();
   await openTools();
   await summary(tools, "Create worktree").click();
@@ -132,7 +140,7 @@ try {
   await expect.poll(() => git("worktree", "list", "--porcelain")).not.toContain("locked");
   console.log("Created, locked and unlocked a linked checkout.");
 
-  await summary(tools, "Sparse checkout").click();
+  await selectTool("Sparse checkout");
   await tools.getByLabel("Directories to include (one per line)").fill("included");
   await button(tools, "Apply directory selection").click();
   await expect.poll(() => existsSync(join(repository, "omitted/readme.txt"))).toBe(false);
@@ -140,7 +148,7 @@ try {
   await button(tools, "Disable sparse checkout").click();
   await expect.poll(() => existsSync(join(repository, "omitted/readme.txt"))).toBe(true);
 
-  await summary(tools, "Gitflow").click();
+  await selectTool("Gitflow");
   await button(tools, "Initialize Gitflow").click();
   await tools.getByLabel("Topic or version name").fill("desktop");
   await button(tools, "Start branch").click();
@@ -161,6 +169,9 @@ try {
   ).toBeVisible();
   await button(tools, "Finish reviewed merges").click();
   await expect.poll(() => git("branch", "--list", "feature/desktop")).toBe("");
+
+  await selectTool("Worktrees");
+
   await expect(
     tools
       .getByRole("listitem")
@@ -170,7 +181,7 @@ try {
   assert.equal(git("show", "develop:feature.txt"), "feature");
   console.log("Changed sparse checkout and published and finished a Gitflow feature.");
 
-  await summary(tools, "Git LFS").click();
+  await selectTool("Git LFS");
   await button(tools, "Initialize Git LFS in this repository").click();
   await tools.getByLabel("Tracking pattern").fill("*.fixture");
   await button(tools, "Track pattern and stage .gitattributes").click();
@@ -179,8 +190,15 @@ try {
   await expect
     .poll(() => git("diff", "--cached", "--", ".gitattributes"))
     .not.toContain("filter=lfs");
+
+  await summary(tools, "Local cleanup").click();
   await button(tools, "Preview local objects to prune").click();
-  await expect(button(tools, "Confirm deletion of eligible local LFS objects")).toBeVisible();
+
+  await expect(button(tools, "Retry preview")).toBeVisible();
+  await expect(button(tools, "Confirm deletion of eligible local LFS objects")).toHaveCount(0);
+
+  await summary(tools, "File locks").click();
+
   const locks = await lfsLockServer("history.txt");
   try {
     git("config", "--local", "lfs.url", locks.url);
@@ -188,15 +206,22 @@ try {
     await button(tools, "Lock file").click();
     await expect.poll(() => locks.isLocked()).toBe(true);
     await button(tools, "List remote locks").click();
-    await expect(tools.locator("pre[role=status]")).toContainText("history.txt");
+
+    await expect(tools.getByRole("listitem")).toContainText("history.txt");
+
     await button(tools, "Unlock my file").click();
     await expect.poll(() => locks.isLocked()).toBe(false);
   } finally {
     git("config", "--local", "--unset", "lfs.url");
     await locks.close();
   }
-  await summary(tools, "Submodules").click();
-  await summary(tools, "Manage submodules").click();
+
+  await selectTool("Submodules");
+
+  await expect(tools.getByText(/This repository has no submodules/)).toBeVisible();
+  await expect(button(tools, "Initialize selected submodule")).toHaveCount(0);
+
+  await summary(tools, "Add submodule").click();
   await tools.getByLabel("Submodule path in this repository").fill("dependency");
   await tools.getByLabel("Git repository URL or absolute local repository path").fill(child);
   await button(tools, "Add submodule and stage parent gitlink").click();
@@ -225,6 +250,8 @@ try {
   await button(tools, "Remove selected submodule and stage parent changes").click();
   await tools.getByRole("button", { name: /^Confirm.*dependency/ }).click();
   await expect.poll(() => git("ls-files", "--stage", "dependency")).toBe("");
+
+  await selectTool("Worktrees");
   await approveCheckout(linked);
   await button(entry, "Remove worktree and delete merged branch").click();
   const removal = page.getByRole("dialog", { name: "Confirm removal", exact: true });

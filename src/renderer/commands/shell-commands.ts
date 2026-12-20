@@ -3,7 +3,18 @@ import { t } from "@shared/i18n";
 import { createTextSearch } from "../utils/search";
 export type { DesktopPlatform } from "@shared/application";
 
+export const repositoryTools = [
+  { id: "repository.worktrees", label: "worktrees.title" },
+  { id: "repository.gitflow", label: "flow.title" },
+  { id: "repository.lfs", label: "lfs.title" },
+  { id: "repository.sparse", label: "sparse.title" },
+  { id: "repository.submodules", label: "submodules.title" },
+] as const;
+
+export type RepositoryTool = (typeof repositoryTools)[number]["id"];
+
 export type ShellCommandId =
+  | RepositoryTool
   | "repository.undoRedo"
   | "repository.historyRecovery"
   | "repository.stash"
@@ -70,6 +81,13 @@ export interface ShellCommand {
 }
 
 export const SHELL_COMMANDS: readonly ShellCommand[] = [
+  ...repositoryTools.map(({ id, label }): ShellCommand => ({
+    id,
+    title: t(label),
+    group: t("worktrees.tools"),
+    keywords: t("worktrees.tools"),
+    requirement: "repository",
+  })),
   {
     id: "repository.undoRedo",
     title: t("shellCommands.undoAndRedoLocalActions"),

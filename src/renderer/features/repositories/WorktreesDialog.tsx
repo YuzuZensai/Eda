@@ -6,8 +6,11 @@ import { errorMessage } from "@shared/errors";
 import { t } from "@shared/i18n";
 import type { WorktreeAction } from "@shared/repository/repository-write";
 import type { RepositorySummary } from "@shared/repository/repository";
+import { repositoryTools, type RepositoryTool } from "../../commands/shell-commands";
 import { useState } from "react";
 import {
+  ActionsMenu,
+  Button,
   Checkbox,
   Dialog,
   Disclosure,
@@ -96,19 +99,27 @@ function SparseCheckout({ id }: { id: string }) {
 export function WorktreesDialog({
   repository,
   startCommit,
+  initialTool = "repository.worktrees",
   onClose,
 }: {
   repository: RepositorySummary;
   startCommit?: string;
+  initialTool?: RepositoryTool;
   onClose: () => void;
 }) {
-  const { value, error, retry } = useRepositoryRead(window.eda.repository.worktrees, repository.id);
-  const [inspectFlow, setInspectFlow] = useState(false);
-  const [inspectSparse, setInspectSparse] = useState(false);
-  const [inspectModules, setInspectModules] = useState(false);
+  const [tool, setTool] = useState<RepositoryTool>(initialTool);
+  const [visited, setVisited] = useState(new Set([initialTool]));
+
+  const active = repositoryTools.find((item) => item.id === tool)!;
+
+  const { value, error, retry } = useRepositoryRead(
+    window.eda.repository.worktrees,
+    tool === "repository.worktrees" ? repository.id : null,
+  );
+
   const modules = useRepositoryRead(
     window.eda.repository.submodules,
-    inspectModules ? repository.id : null,
+    visited.has("repository.submodules") ? repository.id : null,
   );
   const [openError, setOpenError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -178,216 +189,278 @@ export function WorktreesDialog({
     }
   };
   return (
-    <Dialog title={t("worktrees.title")} onClose={onClose} busy={busy}>
-      {error && (
-        <StateMessage
-          tone="error"
-          title={error}
-          action={<TextButton onClick={retry}>{t("common.retry")}</TextButton>}
-        />
-      )}
-      {!error && !value && <StateMessage tone="loading" title={t("worktrees.title")} />}
-      {openError && <p role="alert">{openError}</p>}
-      {notice && (
-        <p role="status" className="selectable">
-          {notice}
-        </p>
-      )}
-      <Disclosure title={t("worktrees.create")} open={!!startCommit || undefined}>
-        <Field label={t("worktrees.destination")}>
-          {(field) => (
-            <Input
-              {...field}
-              disabled={busy}
-              value={destination}
-              onChange={(e) => setDestination(e.target.value)}
-            />
-          )}
-        </Field>
-        <Field label={t("worktrees.branch")}>
-          {(field) => (
-            <Input
-              {...field}
-              disabled={busy}
-              value={branch}
-              onChange={(e) => setBranch(e.target.value)}
-            />
-          )}
-        </Field>
-        <Checkbox
-          checked={newBranch}
-          disabled={busy}
-          onChange={(e) => setNewBranch(e.target.checked)}
+    <Dialog
+      title={t(active.label)}
+      description={repository.name}
+      size="lg"
+      onClose={onClose}
+      busy={busy}
+      navigation={
+        <nav
+          aria-label={t("worktrees.tools")}
+          className="flex shrink-0 flex-wrap gap-1 border-b border-border-subtle px-5 py-2"
         >
-          {t("worktrees.newBranch")}
-        </Checkbox>
-        {newBranch && (
-          <Field label={t("worktrees.base")}>
+          {repositoryTools.map(({ id, label }) => (
+            <Button
+              key={id}
+              size="sm"
+              variant={tool === id ? "primary" : "quiet"}
+              aria-pressed={id === tool}
+              disabled={busy}
+              onClick={() => {
+                setVisited((previous) => new Set([...previous, id]));
+                setTool(id);
+              }}
+            >
+              {t(label)}
+            </Button>
+          ))}
+        </nav>
+      }
+    >
+      <div hidden={tool !== "repository.worktrees"}>
+        {error && (
+          <StateMessage
+            tone="error"
+            title={error}
+            action={<TextButton onClick={retry}>{t("common.retry")}</TextButton>}
+          />
+        )}
+
+        {!error && !value && <StateMessage tone="loading" title={t("worktrees.title")} />}
+        {openError && <p role="alert">{openError}</p>}
+
+        {notice && (
+          <p role="status" className="selectable">
+            {notice}
+          </p>
+        )}
+
+        <Disclosure title={t("worktrees.create")} open={!!startCommit || undefined}>
+          <Field label={t("worktrees.destination")}>
             {(field) => (
               <Input
                 {...field}
                 disabled={busy}
-                value={base}
-                onChange={(e) => setBase(e.target.value)}
+                value={destination}
+                onChange={(e) => setDestination(e.target.value)}
               />
             )}
           </Field>
-        )}
-        <TextButton
-          disabled={busy || !branch || !destination || (newBranch && !base)}
-          onClick={() =>
-            void change({ kind: "create", path: destination, branch, ...(newBranch && { base }) })
-          }
-        >
-          {t("worktrees.create")}
-        </TextButton>
-      </Disclosure>
-      {value?.some((entry) => entry.prunable !== undefined) && (
-        <TextButton disabled={busy} onClick={() => setConfirmation({ kind: "prune" })}>
-          {t("worktrees.prune")}
-        </TextButton>
-      )}
-      {confirmation && (
-        <Dialog
-          title={t(confirmation.kind === "prune" ? "worktrees.prune" : "worktrees.confirmRemove")}
-          busy={busy}
-          onClose={() => setConfirmation(null)}
-        >
-          {confirmation.kind === "prune"
-            ? value
-                ?.filter((entry) => entry.prunable !== undefined)
-                .map((entry) => (
-                  <p className="mono" key={entry.path}>
-                    {entry.path}
-                  </p>
-                ))
-            : "oid" in confirmation && (
-                <>
-                  <p>{t("worktrees.cleanupNotice")}</p>
-                  <p className="mono selectable">
-                    {confirmation.path} · {confirmation.branch} · {confirmation.oid}
-                  </p>
-                </>
-              )}
-          <TextButton disabled={busy} onClick={() => void change(confirmation)}>
-            {t(
-              confirmation.kind === "cleanup"
-                ? "worktrees.cleanup"
-                : confirmation.kind === "prune"
-                  ? "worktrees.prune"
-                  : "worktrees.remove",
+
+          <Field label={t("worktrees.branch")}>
+            {(field) => (
+              <Input
+                {...field}
+                disabled={busy}
+                value={branch}
+                onChange={(e) => setBranch(e.target.value)}
+              />
             )}
-          </TextButton>
-        </Dialog>
-      )}
-      <ul className="divide-y divide-border-subtle">
-        {value?.map((entry) => (
-          <li key={entry.path} className="space-y-1 py-2 text-sm">
-            <strong>{t(entry.main ? "worktrees.main" : "worktrees.linked")}</strong>
-            <p className="selectable mono break-all">{entry.path}</p>
-            <p>
-              {entry.bare
-                ? t("worktrees.bare")
-                : (entry.branch ??
-                  t("repositoryOverview.detachedHead", { oid: entry.oid?.slice(0, 8) }))}
-            </p>
-            {entry.locked !== undefined && (
-              <p>
-                {t("worktrees.locked")} {entry.locked}
-              </p>
-            )}
-            {entry.prunable !== undefined && (
-              <p>
-                {t("worktrees.prunable")} {entry.prunable}
-              </p>
-            )}
-            {!entry.main && !entry.bare && (
-              <div className="flex flex-wrap gap-2">
-                <TextButton
+          </Field>
+
+          <Checkbox
+            checked={newBranch}
+            disabled={busy}
+            onChange={(e) => setNewBranch(e.target.checked)}
+          >
+            {t("worktrees.newBranch")}
+          </Checkbox>
+
+          {newBranch && (
+            <Field label={t("worktrees.base")}>
+              {(field) => (
+                <Input
+                  {...field}
                   disabled={busy}
-                  onClick={() =>
-                    void change({
-                      kind: entry.locked === undefined ? "lock" : "unlock",
-                      path: entry.path,
-                    })
-                  }
-                >
-                  {t(entry.locked === undefined ? "worktrees.lock" : "worktrees.unlock")}
-                </TextButton>
-                {entry.available &&
-                  !entry.current &&
-                  entry.oid &&
-                  entry.locked === undefined &&
-                  (["remove", "cleanup"] as const).map(
-                    (kind) =>
-                      (kind === "remove" || entry.branch) && (
-                        <TextButton
-                          key={kind}
-                          disabled={busy}
-                          onClick={() =>
-                            setConfirmation({
-                              kind,
-                              path: entry.path,
-                              oid: entry.oid!,
-                              ...(entry.branch && { branch: entry.branch }),
-                            })
-                          }
-                        >
-                          {t(kind === "remove" ? "worktrees.remove" : "worktrees.cleanup")}
-                        </TextButton>
-                      ),
-                  )}
-              </div>
-            )}
-            {!entry.available && <p>{t("worktrees.unavailable")}</p>}
-            {entry.available && !entry.bare && (
-              <div className="flex flex-wrap gap-2">
-                {entry.path !== repository.path && (
+                  value={base}
+                  onChange={(e) => setBase(e.target.value)}
+                />
+              )}
+            </Field>
+          )}
+
+          <TextButton
+            disabled={busy || !branch || !destination || (newBranch && !base)}
+            onClick={() =>
+              void change({ kind: "create", path: destination, branch, ...(newBranch && { base }) })
+            }
+          >
+            {t("worktrees.create")}
+          </TextButton>
+        </Disclosure>
+
+        {value?.some((entry) => entry.prunable !== undefined) && (
+          <TextButton disabled={busy} onClick={() => setConfirmation({ kind: "prune" })}>
+            {t("worktrees.prune")}
+          </TextButton>
+        )}
+
+        {confirmation && (
+          <Dialog
+            title={t(confirmation.kind === "prune" ? "worktrees.prune" : "worktrees.confirmRemove")}
+            busy={busy}
+            onClose={() => setConfirmation(null)}
+          >
+            {confirmation.kind === "prune"
+              ? value
+                  ?.filter((entry) => entry.prunable !== undefined)
+                  .map((entry) => (
+                    <p className="mono" key={entry.path}>
+                      {entry.path}
+                    </p>
+                  ))
+              : "oid" in confirmation && (
                   <>
-                    <TextButton disabled={busy} onClick={() => void open(entry.path, "tab")}>
-                      {t("worktrees.open")}
-                    </TextButton>
-                    <TextButton disabled={busy} onClick={() => void open(entry.path, "current")}>
-                      {t("worktrees.replaceTab")}
-                    </TextButton>
+                    <p>{t("worktrees.cleanupNotice")}</p>
+
+                    <p className="mono selectable">
+                      {confirmation.path} · {confirmation.branch} · {confirmation.oid}
+                    </p>
                   </>
                 )}
-                <TextButton disabled={busy} onClick={() => void open(entry.path, "folder")}>
-                  {t("repositoryHome.openFolder")}
-                </TextButton>
-                <TextButton disabled={busy} onClick={() => void open(entry.path, "editor")}>
-                  {t("settings.app.editor")}
-                </TextButton>
-                <TextButton disabled={busy} onClick={() => void open(entry.path, "terminal")}>
-                  {t("worktrees.terminal")}
-                </TextButton>
-              </div>
-            )}
-          </li>
-        ))}
-      </ul>
-      <details onToggle={(e) => setInspectFlow(e.currentTarget.open)}>
-        <summary>{t("flow.title")}</summary>
-        {inspectFlow && <GitflowTools id={repository.id} onChange={retry} />}
-      </details>
-      <TextButton
-        disabled={busy}
-        onClick={() => {
-          onClose();
-          useRepositoryStore.setState({
-            commandDialog: { kind: "repository.references", oid: undefined },
-          });
-        }}
-      >
-        {t("worktrees.reviewBranches")}
-      </TextButton>
-      <LfsTools id={repository.id} />
-      <details onToggle={(event) => setInspectSparse(event.currentTarget.open)}>
-        <summary>{t("sparse.title")}</summary>
-        {inspectSparse && <SparseCheckout id={repository.id} />}
-      </details>
-      <details onToggle={(event) => setInspectModules(event.currentTarget.open)}>
-        <summary>{t("submodules.title")}</summary>
+
+            <TextButton disabled={busy} onClick={() => void change(confirmation)}>
+              {t(
+                confirmation.kind === "cleanup"
+                  ? "worktrees.cleanup"
+                  : confirmation.kind === "prune"
+                    ? "worktrees.prune"
+                    : "worktrees.remove",
+              )}
+            </TextButton>
+          </Dialog>
+        )}
+
+        <ul className="divide-y divide-border-subtle">
+          {value?.map((entry) => (
+            <li key={entry.path} className="space-y-1 py-2 text-sm">
+              <strong>{t(entry.main ? "worktrees.main" : "worktrees.linked")}</strong>{" "}
+              {entry.current && <span className="text-accent-text">{t("worktrees.current")}</span>}
+              <p className="selectable mono break-all">{entry.path}</p>
+              <p>
+                {entry.bare
+                  ? t("worktrees.bare")
+                  : (entry.branch ??
+                    t("repositoryOverview.detachedHead", { oid: entry.oid?.slice(0, 8) }))}
+              </p>
+              {entry.locked !== undefined && (
+                <p>
+                  {t("worktrees.locked")} {entry.locked}
+                </p>
+              )}
+              {entry.prunable !== undefined && (
+                <p>
+                  {t("worktrees.prunable")} {entry.prunable}
+                </p>
+              )}
+              {!entry.main && !entry.bare && (
+                <div className="flex flex-wrap gap-2">
+                  <TextButton
+                    disabled={busy}
+                    onClick={() =>
+                      void change({
+                        kind: entry.locked === undefined ? "lock" : "unlock",
+                        path: entry.path,
+                      })
+                    }
+                  >
+                    {t(entry.locked === undefined ? "worktrees.lock" : "worktrees.unlock")}
+                  </TextButton>
+
+                  {entry.available &&
+                    !entry.current &&
+                    entry.oid &&
+                    entry.locked === undefined &&
+                    (["remove", "cleanup"] as const).map(
+                      (kind) =>
+                        (kind === "remove" || entry.branch) && (
+                          <TextButton
+                            key={kind}
+                            disabled={busy}
+                            onClick={() =>
+                              setConfirmation({
+                                kind,
+                                path: entry.path,
+                                oid: entry.oid!,
+                                ...(entry.branch && { branch: entry.branch }),
+                              })
+                            }
+                          >
+                            {t(kind === "remove" ? "worktrees.remove" : "worktrees.cleanup")}
+                          </TextButton>
+                        ),
+                    )}
+                </div>
+              )}
+              {!entry.available && <p>{t("worktrees.unavailable")}</p>}
+              {entry.available && !entry.bare && (
+                <div className="flex flex-wrap gap-2">
+                  {!entry.current && (
+                    <>
+                      <TextButton disabled={busy} onClick={() => void open(entry.path, "tab")}>
+                        {t("worktrees.open")}
+                      </TextButton>
+                      <TextButton disabled={busy} onClick={() => void open(entry.path, "current")}>
+                        {t("worktrees.replaceTab")}
+                      </TextButton>
+                    </>
+                  )}
+
+                  <Button size="sm" disabled={busy} onClick={() => void open(entry.path, "folder")}>
+                    {t("repositoryHome.openFolder")}
+                  </Button>
+
+                  <ActionsMenu
+                    label={t("worktrees.more", { path: entry.path })}
+                    disabled={busy}
+                    items={[
+                      {
+                        label: t("settings.app.editor"),
+                        onSelect: () => void open(entry.path, "editor"),
+                      },
+                      {
+                        label: t("worktrees.terminal"),
+                        onSelect: () => void open(entry.path, "terminal"),
+                      },
+                    ]}
+                  />
+                </div>
+              )}
+            </li>
+          ))}
+        </ul>
+
+        <TextButton
+          disabled={busy}
+          onClick={() => {
+            onClose();
+            useRepositoryStore.setState({
+              commandDialog: { kind: "repository.references", oid: undefined },
+            });
+          }}
+        >
+          {t("worktrees.reviewBranches")}
+        </TextButton>
+      </div>
+
+      <div hidden={tool !== "repository.gitflow"}>
+        {visited.has("repository.gitflow") && (
+          <GitflowTools id={repository.id} onChange={retry} onClose={onClose} />
+        )}
+      </div>
+
+      <div hidden={tool !== "repository.lfs"}>
+        {visited.has("repository.lfs") && <LfsTools id={repository.id} />}
+      </div>
+
+      <div hidden={tool !== "repository.sparse"}>
+        {visited.has("repository.sparse") && <SparseCheckout id={repository.id} />}
+      </div>
+
+      <div hidden={tool !== "repository.submodules"} className="space-y-3">
+        {modules.value?.entries.length === 0 && <p>{t("submodules.empty")}</p>}
+
         <SubmoduleTools listing={modules.value} id={repository.id} onChange={modules.retry} />
         {modules.error && (
           <StateMessage
@@ -404,7 +477,7 @@ export function WorktreesDialog({
             {t("submodules.parent")}
           </TextButton>
         )}
-        {modules.value?.entries.length === 0 && <p>{t("submodules.empty")}</p>}
+
         <ul>
           {modules.value?.entries.map((entry) => (
             <li key={entry.path} className="py-1 text-sm">
@@ -418,7 +491,7 @@ export function WorktreesDialog({
             </li>
           ))}
         </ul>
-      </details>
+      </div>
     </Dialog>
   );
 }

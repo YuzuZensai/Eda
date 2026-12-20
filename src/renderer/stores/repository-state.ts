@@ -9,6 +9,7 @@ import {
   type UnifiedDiff,
 } from "@shared/repository/repository-read";
 import type { BranchSummary } from "@shared/repository/repository-write";
+import type { RepositoryTool } from "../commands/shell-commands";
 import { type HistoryWindow } from "./history-pagination";
 
 export type RepositorySelection = SavedSelection;
@@ -30,7 +31,7 @@ export interface RepositoryReadState extends HistoryWindow {
   commandDialog: {
     kind:
       | "repository.references"
-      | "repository.worktrees"
+      | RepositoryTool
       | "repository.graph"
       | "repository.recovery"
       | "repository.historyRecovery"

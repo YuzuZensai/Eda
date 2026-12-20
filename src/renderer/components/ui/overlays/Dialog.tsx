@@ -1,5 +1,5 @@
 import { t } from "@shared/i18n";
-import { useId, type ReactNode } from "react";
+import { useId, useRef, useLayoutEffect, type ReactNode } from "react";
 import { ModalDescription, ModalSurface, ModalTitle } from "./ModalSurface";
 import { IconButton } from "../actions/Button";
 import { CloseIcon } from "../icons";
@@ -11,6 +11,7 @@ export interface DialogProps {
   onClose: () => void;
   onAfterClose?: (() => void) | undefined;
   busy?: boolean;
+  navigation?: ReactNode;
   footer?: ReactNode;
   children: ReactNode;
   placement?: "center" | "right";
@@ -25,11 +26,18 @@ export function Dialog({
   onAfterClose,
   busy = false,
   footer,
+  navigation,
   children,
   placement = "center",
   wide = false,
   size = "md",
 }: DialogProps) {
+  const viewport = useRef<HTMLDivElement>(null);
+
+  useLayoutEffect(() => {
+    if (viewport.current) viewport.current.scrollTop = 0;
+  }, [title]);
+
   const descriptionId = useId();
   const placementWidth = placement === "right" ? "w-full" : "w-[calc(100vw-2rem)]";
 
@@ -74,7 +82,9 @@ export function Dialog({
         </ModalDescription>
       )}
 
-      <div className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4">
+      {navigation}
+
+      <div ref={viewport} className="min-h-0 overflow-y-auto overscroll-contain px-5 py-4">
         <AnimatedSize>{children}</AnimatedSize>
       </div>
 

@@ -85,7 +85,9 @@ export function registerRemoteHandlers({
     const input = requireRecord(raw, t("lfs.title"));
     const kind = input["kind"];
     let action: LfsAction;
-    if (kind === "install" || kind === "prune" || kind === "previewPrune") action = { kind };
+
+    if (kind === "install" || kind === "previewPrune") action = { kind };
+    else if (kind === "prune") action = { kind, token: requireId(input["token"]) };
     else if (kind === "track" || kind === "untrack")
       action = { kind, pattern: requireString(input["pattern"], t("lfs.pattern"), 1024) };
     else {
