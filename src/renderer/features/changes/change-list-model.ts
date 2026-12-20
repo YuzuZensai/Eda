@@ -19,9 +19,16 @@ export type ChangeListRow =
   | { kind: "change"; area: ChangeArea; change: RepositoryChange; depth: number }
   | { kind: "directory"; area: ChangeArea; node: ChangeTreeNode; depth: number };
 
+export type ChangeFileRow = Extract<ChangeListRow, { kind: "change" }>;
+export type ChangeSelectionMode = "single" | "toggle" | "range" | "addRange";
+
+export function changeKey(row: ChangeFileRow): string {
+  return `${row.area}:${row.change.path}`;
+}
+
 export function buildChangeRows(
   categories: Record<ChangeArea, RepositoryChange[]>,
-  files: FileView,
+  files: Pick<FileView, "mode" | "collapsed">,
 ): ChangeListRow[] {
   const collapsedDirs = new Set(files.collapsed);
   const untracked = new Set(categories.untracked);

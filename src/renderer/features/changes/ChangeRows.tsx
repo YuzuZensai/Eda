@@ -1,7 +1,7 @@
 import { t } from "@shared/i18n";
 import { ButtonBase } from "../../components/ui/actions/ButtonBase";
 import { FileStatusIcon, fileStatusTone } from "../../components/ui/display/FileStatusIcon";
-import { CHANGE_AREA_LABELS } from "./change-list-model";
+import { CHANGE_AREA_LABELS, type ChangeSelectionMode } from "./change-list-model";
 import type { RepositoryChange } from "@shared/repository/repository-read";
 import type { ChangeArea } from "../../stores/repository-store";
 import { collapsedDescendants, type ChangeTreeNode } from "../../repository/change-tree";
@@ -90,7 +90,6 @@ export function ChangeRow({
   onSelect,
   onToggleStage,
   checked,
-  onCheck,
   onOpenMenu,
 }: {
   change: RepositoryChange;
@@ -100,9 +99,8 @@ export function ChangeRow({
   selected: boolean;
   writing: boolean;
   checked: boolean;
-  onCheck: () => void;
   onOpenMenu?: (position: ContextMenuPosition) => void;
-  onSelect: () => void;
+  onSelect: (mode: ChangeSelectionMode) => void;
   onToggleStage: () => void;
 }) {
   const name = change.path.split("/").at(-1) ?? change.path;
@@ -132,20 +130,30 @@ export function ChangeRow({
           onOpenMenu({ x: bounds.left + 24, y: bounds.bottom });
         }
       }}
-      className={`ui-interactive group/row flex h-9 w-full min-w-0 items-center gap-2 pr-1 ${selected ? "bg-accent-muted" : "hover:bg-bg-raised"}`}
+      className={`ui-interactive group/row flex h-9 w-full min-w-0 items-center gap-2 pr-1 ${checked || (selected && !stageable) ? "bg-accent-muted" : "hover:bg-bg-raised"} ${selected ? "shadow-[inset_2px_0_var(--accent-text)]" : ""}`}
       style={{ paddingLeft: `${12 + depth * 12}px` }}
     >
       {stageable && (
         <CheckboxControl
           aria-label={t("changes.changeRows.select", { area: area, path: change.path })}
           checked={checked}
-          onChange={onCheck}
+          onChange={({ nativeEvent }) => {
+            if (nativeEvent instanceof MouseEvent && nativeEvent.shiftKey)
+              onSelect(nativeEvent.ctrlKey || nativeEvent.metaKey ? "addRange" : "range");
+            else onSelect("toggle");
+          }}
           className="shrink-0"
         />
       )}
       <ButtonBase
         className="flex h-full min-w-0 flex-1 items-center gap-2 text-left"
-        onClick={onSelect}
+        aria-pressed={stageable ? checked : undefined}
+        onClick={(event) => {
+          const additive = event.ctrlKey || event.metaKey;
+
+          if (event.shiftKey) onSelect(additive ? "addRange" : "range");
+          else onSelect(additive ? "toggle" : "single");
+        }}
         title={`${change.path}${change.originalPath ? t("changes.changeRows.from", { originalPath: change.originalPath }) : ""}${change.submodule !== "N..." ? t("changes.changeRows.submodule", { submodule: change.submodule }) : ""}`}
         aria-label={
           area === "conflicted"

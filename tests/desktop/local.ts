@@ -309,6 +309,40 @@ try {
   const beforeDiscardIndex = git("ls-files", "--stage", "-z");
   const beforeDiscardFile = await readFile(join(repository, "file.txt"));
 
+  const tracked = page.getByRole("button", { name: "Unstaged file.txt, status M", exact: true });
+  const untracked = page.getByRole("button", {
+    name: "Untracked scratch.log, status ?",
+    exact: true,
+  });
+  const stageSelection = page.getByRole("button", { name: "Stage 2 selected files", exact: true });
+  const modifier = process.platform === "darwin" ? "Meta" : "Control";
+
+  await tracked.click();
+  await untracked.click({ modifiers: ["Shift"] });
+  await stageSelection.waitFor();
+
+  await tracked.click({ modifiers: [modifier] });
+  await page.getByRole("button", { name: "Stage 1 selected files", exact: true }).waitFor();
+
+  await page.keyboard.press(`${modifier}+a`);
+  await stageSelection.waitFor();
+
+  await page.keyboard.press("Escape");
+  await stageSelection.waitFor({ state: "hidden" });
+
+  await tracked.click();
+  await page.keyboard.press("Shift+ArrowDown");
+  await stageSelection.click();
+
+  await page.getByRole("checkbox", { name: "Select staged file.txt" }).check();
+  await page
+    .getByRole("checkbox", { name: "Select staged scratch.log" })
+    .click({ modifiers: ["Shift"] });
+  await page.getByRole("button", { name: "Unstage 2 selected files" }).click();
+  await untracked.waitFor();
+
+  assert.equal(git("ls-files", "--stage", "-z"), beforeDiscardIndex);
+
   await page.getByRole("button", { name: "Stage all", exact: true }).click();
   await page.getByRole("button", { name: "Unstage scratch.log", exact: true }).waitFor();
   await page.getByRole("button", { name: "Unstage file.txt", exact: true }).waitFor();

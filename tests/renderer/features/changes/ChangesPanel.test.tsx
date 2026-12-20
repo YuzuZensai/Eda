@@ -1,6 +1,8 @@
 import { act } from "react";
+import { onTestFinished } from "vitest";
+import type { RepositoryChange } from "@shared/repository/repository-read";
 import { emptySession, emptyView } from "@shared/identity/profile-session";
-import { defaultFileView } from "@shared/preferences/file-view";
+import { defaultFileView, MAX_FILE_VIEW_PATHS } from "@shared/preferences/file-view";
 import { createRoot } from "react-dom/client";
 import { ChangesPanel } from "@renderer/features/changes/ChangesPanel";
 import { useRepositoryStore } from "@renderer/stores/repository-store";
@@ -141,6 +143,237 @@ it("copies and stages the right-clicked file, confirms discard, and dismisses me
     useSessionStore.setState(session);
     vi.unstubAllGlobals();
   }
+});
+
+async function renderSelectionPanel(changes: RepositoryChange[]) {
+  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+  vi.stubGlobal("eda", { sessions: { change: vi.fn(async () => ({ ok: true })) } });
+
+  const previous = useRepositoryStore.getState();
+  const session = useSessionStore.getState();
+
+  const stage = vi.fn();
+  const unstage = vi.fn();
+  const selectChange = vi.fn();
+
+  const container = document.createElement("div");
+  document.body.append(container);
+  const root = createRoot(container);
+
+  const panel = () => container.querySelector("section")!;
+
+  const click = async (label: string, modifiers: MouseEventInit = {}) => {
+    const target = container.querySelector<HTMLElement>(`[aria-label="${label}"]`)!;
+
+    await act(async () =>
+      target.dispatchEvent(new MouseEvent("click", { bubbles: true, ...modifiers })),
+    );
+  };
+
+  const press = async (
+    key: string,
+    modifiers: KeyboardEventInit = {},
+    target: Element = panel(),
+  ) => {
+    await act(async () =>
+      target.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true, ...modifiers })),
+    );
+  };
+
+  const checked = () =>
+    Array.from(container.querySelectorAll("input:checked"), (input) =>
+      input.getAttribute("aria-label")?.replace("Select ", ""),
+    );
+
+  onTestFinished(async () => {
+    await act(async () => root.unmount());
+    await useSessionStore.getState().flush();
+    container.remove();
+
+    useRepositoryStore.setState(previous);
+    useSessionStore.setState(session);
+    vi.unstubAllGlobals();
+  });
+
+  useSessionStore.setState({
+    snapshot: {
+      context: { profileId: "profile", windowId: "primary", generation: 1 },
+      session: {
+        ...emptySession(),
+        views: { repo: { ...emptyView(), grouped: true, files: defaultFileView(true) } },
+      },
+      drafts: {},
+      recovery: null,
+    },
+  });
+
+  useRepositoryStore.setState({
+    repositoryId: "repo",
+    identityId: "profile",
+    writing: false,
+    selection: null,
+    stage,
+    unstage,
+    selectChange,
+    status: {
+      branch: { ahead: 0, behind: 0, detached: false, unborn: false },
+      changes,
+    },
+  });
+
+  await act(async () => root.render(<ChangesPanel />));
+
+  return { click, press, checked, stage, unstage, selectChange, container };
+}
+
+const mixedChanges: RepositoryChange[] = [
+  { path: "z", kind: "ordinary", index: ".", worktree: "M", submodule: "N..." },
+  { path: "src/b", kind: "ordinary", index: ".", worktree: "M", submodule: "N..." },
+  { path: "src/a", kind: "ordinary", index: "M", worktree: "M", submodule: "N..." },
+  { path: "src/c", kind: "untracked", index: "?", worktree: "?", submodule: "N..." },
+  { path: "conflict", kind: "unmerged", index: "U", worktree: "U", submodule: "N..." },
+];
+
+it("extends, trims and toggles visible working files independently of their staged copies", async () => {
+  const { click, press, checked, stage, unstage, selectChange } =
+    await renderSelectionPanel(mixedChanges);
+
+  await click("Unstaged z, status M");
+  await click("Unstaged src/b, status M", { shiftKey: true });
+
+  expect(checked()).toEqual(["unstaged src/b", "untracked src/c", "unstaged z"]);
+
+  await press("ArrowDown", { shiftKey: true });
+  expect(checked()).toEqual(["untracked src/c", "unstaged z"]);
+
+  await press("ArrowUp", { shiftKey: true });
+  expect(checked()).toEqual(["unstaged src/b", "untracked src/c", "unstaged z"]);
+  expect(selectChange).toHaveBeenCalledTimes(1);
+
+  await click("Untracked src/c, status ?", { ctrlKey: true });
+  expect(checked()).toEqual(["unstaged src/b", "unstaged z"]);
+
+  await press("s");
+  expect(stage).toHaveBeenCalledExactlyOnceWith(["src/b", "z"]);
+
+  await click("Staged src/a, status M", { metaKey: true });
+  expect(checked()).toEqual(["staged src/a", "unstaged src/b", "unstaged z"]);
+
+  await press("s");
+  expect(unstage).toHaveBeenCalledExactlyOnceWith(["src/a"]);
+
+  await click("Unstaged src/a, status M");
+  expect(checked()).toEqual(["unstaged src/a"]);
+  expect(selectChange).toHaveBeenLastCalledWith(
+    expect.objectContaining({ path: "src/a" }),
+    "unstaged",
+  );
+});
+
+it("shares the range anchor with checkboxes and excludes collapsed files and conflicts from select all", async () => {
+  const { click, press, checked, stage, container } = await renderSelectionPanel(mixedChanges);
+
+  await click("Unstaged src/a, status M");
+  await click("Select untracked src/c", { shiftKey: true });
+
+  expect(checked()).toEqual(["unstaged src/a", "unstaged src/b", "untracked src/c"]);
+
+  await press("Escape");
+  expect(checked()).toEqual([]);
+
+  await click("Select unstaged src/b");
+  await click("Select unstaged z", { shiftKey: true });
+
+  expect(checked()).toEqual(["unstaged src/b", "untracked src/c", "unstaged z"]);
+
+  await press(
+    "a",
+    { ctrlKey: true },
+    container.querySelector('input[aria-label="Filter changed files"]')!,
+  );
+
+  expect(checked()).toEqual(["unstaged src/b", "untracked src/c", "unstaged z"]);
+
+  await press("a", { metaKey: true });
+  expect(checked()).toEqual([
+    "staged src/a",
+    "unstaged src/a",
+    "unstaged src/b",
+    "untracked src/c",
+    "unstaged z",
+  ]);
+
+  const folders = container.querySelectorAll<HTMLButtonElement>('[aria-label="Collapse src"]');
+
+  await act(async () => folders[1]!.click());
+  expect(checked()).toEqual(["staged src/a", "unstaged z"]);
+
+  await press("a", { ctrlKey: true });
+  await click("Stage 1 selected files");
+
+  expect(stage).toHaveBeenLastCalledWith(["z"]);
+
+  await click("Expand src");
+  expect(checked()).toEqual(["staged src/a", "unstaged z"]);
+});
+
+it("skips conflicts on Shift+Home and adds a separate range with Ctrl+Shift", async () => {
+  const { click, press, checked } = await renderSelectionPanel(mixedChanges);
+
+  await click("Unstaged src/a, status M");
+  await press("Home", { shiftKey: true });
+
+  expect(checked()).toEqual(["staged src/a", "unstaged src/a"]);
+
+  await click("Unstaged z, status M", { ctrlKey: true });
+  await click("Select untracked src/c", { ctrlKey: true, shiftKey: true });
+
+  expect(checked()).toEqual(["staged src/a", "unstaged src/a", "untracked src/c", "unstaged z"]);
+});
+
+it("keeps the previous selection and reports an oversized range instead of silently truncating it", async () => {
+  const { press, checked, stage } = await renderSelectionPanel(
+    Array.from({ length: MAX_FILE_VIEW_PATHS + 1 }, (_, i) => ({
+      path: `file-${i}`,
+      kind: "ordinary",
+      index: ".",
+      worktree: "M",
+      submodule: "N...",
+    })),
+  );
+
+  await press("Home");
+  await press("a", { ctrlKey: true });
+
+  expect(document.body.textContent).toContain("Filter the list to narrow your selection.");
+  expect(checked()).toEqual(["unstaged file-0"]);
+  expect(stage).not.toHaveBeenCalled();
+});
+
+it("selects through offscreen rows and only stages the files that match the filter", async () => {
+  const paths = Array.from({ length: 110 }, (_, index) => `item-${String(index).padStart(3, "0")}`);
+  const { press, stage, checked } = await renderSelectionPanel(
+    paths.map((path) => ({ path, kind: "ordinary", index: ".", worktree: "M", submodule: "N..." })),
+  );
+
+  await press("Home");
+  await press("End", { shiftKey: true });
+
+  expect(checked().length).toBeLessThan(paths.length);
+
+  await press("s");
+  expect(stage).toHaveBeenCalledExactlyOnceWith(paths);
+
+  await act(async () => {
+    const { snapshot, setView } = useSessionStore.getState();
+
+    setView("repo", { files: { ...snapshot!.session.views["repo"]!.files!, query: "item-10" } });
+  });
+
+  await press("a", { ctrlKey: true });
+  await press("s");
+
+  expect(stage).toHaveBeenLastCalledWith(paths.slice(100));
 });
 
 it.each(["path", "tree"] as const)(

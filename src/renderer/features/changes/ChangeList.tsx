@@ -1,17 +1,25 @@
-import { MAX_FILE_VIEW_PATHS, type FileView } from "@shared/preferences/file-view";
+import type { FileView } from "@shared/preferences/file-view";
 import { t } from "@shared/i18n";
 
 import type { RepositoryChange } from "@shared/repository/repository-read";
-import type { ChangeArea, RepositorySelection } from "../../stores/repository-store";
+import type { ChangeArea } from "../../stores/repository-store";
 import { VirtualRows } from "../../components/ui/display/VirtualRows";
 import { ChangeRow, DirectoryRow, type ContextMenuPosition } from "./ChangeRows";
-import { CHANGE_AREA_LABELS, changeTreePaths, type ChangeListRow } from "./change-list-model";
+import {
+  CHANGE_AREA_LABELS,
+  changeKey,
+  changeTreePaths,
+  type ChangeFileRow,
+  type ChangeListRow,
+  type ChangeSelectionMode,
+} from "./change-list-model";
 import { Button, TextButton } from "../../components/ui/index";
 
 export function ChangeList({
   rows,
   files,
-  selection,
+  current,
+  checked,
   writing,
   truncated,
   totalChanges,
@@ -23,17 +31,17 @@ export function ChangeList({
 }: {
   rows: ChangeListRow[];
   files: FileView;
-  selection: RepositorySelection;
+  current: ChangeFileRow | undefined;
+  checked: ReadonlySet<string>;
   writing: boolean;
   truncated: boolean;
   totalChanges: number | undefined;
   onUpdateFiles: (change: Partial<FileView>) => void;
-  onSelectChange: (change: RepositoryChange, area: ChangeArea) => void;
+  onSelectChange: (row: ChangeFileRow, mode: ChangeSelectionMode) => void;
   onStage: (paths: string[]) => void;
   onUnstage: (paths: string[]) => void;
   onOpenMenu?: (position: ContextMenuPosition, change: RepositoryChange, area: ChangeArea) => void;
 }) {
-  const checked = new Set(files.selected);
   const collapsedDirs = new Set(files.collapsed);
   const toggleDirectory = (path: string) => {
     const next = new Set(collapsedDirs);
@@ -42,7 +50,7 @@ export function ChangeList({
   };
 
   return (
-    <div className="min-h-0 flex-1 py-1">
+    <div data-change-list className="min-h-0 flex-1 py-1">
       {rows.length === 0 && totalChanges !== 0 && (
         <p className="px-3 py-4 text-xs text-text-tertiary">
           {t("changes.changeList.noFilesMatchTheCurrentFilters")}
@@ -60,13 +68,7 @@ export function ChangeList({
         <VirtualRows
           ariaLabel={t("changes.changeList.changedFiles")}
           horizontalScroll={false}
-          revealIndex={rows.findIndex(
-            (row) =>
-              row.kind === "change" &&
-              selection?.kind === "change" &&
-              row.change.path === selection.path &&
-              row.area === selection.area,
-          )}
+          revealIndex={current ? rows.indexOf(current) : -1}
           items={rows}
           rowHeight={36}
           className="h-full"
@@ -114,26 +116,16 @@ export function ChangeList({
               />
             ) : (
               <ChangeRow
-                key={`${row.area}:${row.change.path}`}
+                key={changeKey(row)}
                 change={row.change}
                 area={row.area}
                 depth={row.depth}
                 showDirectory={files.mode === "path"}
-                checked={checked.has(`${row.area}:${row.change.path}`)}
-                onCheck={() => {
-                  const next = new Set(checked);
-                  const key = `${row.area}:${row.change.path}`;
-                  if (!next.delete(key)) next.add(key);
-                  onUpdateFiles({ selected: [...next].slice(-MAX_FILE_VIEW_PATHS) });
-                }}
+                checked={checked.has(changeKey(row))}
                 writing={writing}
-                selected={
-                  selection?.kind === "change" &&
-                  selection.path === row.change.path &&
-                  selection.area === row.area
-                }
+                selected={current === row}
                 onOpenMenu={(position) => onOpenMenu?.(position, row.change, row.area)}
-                onSelect={() => void onSelectChange(row.change, row.area)}
+                onSelect={(mode) => onSelectChange(row, mode)}
                 onToggleStage={() =>
                   void (row.area === "staged"
                     ? onUnstage([row.change.path])

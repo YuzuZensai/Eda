@@ -15,6 +15,7 @@ import type { SshKey } from "@shared/identity/ssh";
 import { layoutCommitPage } from "../../repository/dag-layout";
 import { buildChangeTree } from "../../repository/change-tree";
 import { ChangeRow, DirectoryRow } from "../../features/changes/ChangeRows";
+import { useChangeSelection } from "../../features/changes/hooks/useChangeSelection";
 import type { ResolveConflictRequest } from "@shared/workflows/workflow";
 import { ConflictResultView } from "../../features/changes/ConflictResultView";
 import { ConflictBlockEditor } from "../../features/changes/ConflictBlockEditor";
@@ -477,9 +478,18 @@ const COMMITS: HistoryCommit[] = [
 ];
 
 export function RepositoryRowsPreview() {
-  const [selected, setSelected] = useState(CHANGES[0]!.path);
-  const [checked, setChecked] = useState<string[]>([]);
+  const [selected, setSelected] = useState([CHANGES[0]!.path]);
   const [collapsed, setCollapsed] = useState(false);
+
+  const visible = CHANGES.filter((change) => !collapsed || !change.path.startsWith("src/"));
+
+  const { checked, current, choose } = useChangeSelection(
+    visible.map((change) => change.path),
+    selected,
+    undefined,
+    setSelected,
+  );
+
   const [commit, setCommit] = useState(COMMITS[0]!);
   const [workingTitle, setWorkingTitle] = useState("");
 
@@ -505,7 +515,7 @@ export function RepositoryRowsPreview() {
           }
         />
 
-        {CHANGES.filter((change) => !collapsed || !change.path.startsWith("src/")).map((change) => (
+        {visible.map((change) => (
           <ChangeRow
             key={change.path}
             change={change}
@@ -518,17 +528,10 @@ export function RepositoryRowsPreview() {
             }
             depth={change.path.startsWith("src/") ? 1 : 0}
             showDirectory={false}
-            selected={selected === change.path}
+            selected={current === change.path}
             writing={false}
-            checked={checked.includes(change.path)}
-            onCheck={() =>
-              setChecked((values) =>
-                values.includes(change.path)
-                  ? values.filter((path) => path !== change.path)
-                  : [...values, change.path],
-              )
-            }
-            onSelect={() => setSelected(change.path)}
+            checked={checked.has(change.path)}
+            onSelect={(mode) => choose(change.path, mode)}
             onToggleStage={() =>
               setMessage(
                 t("settings.componentPreviews.previewStageActionFor", { path: change.path }),

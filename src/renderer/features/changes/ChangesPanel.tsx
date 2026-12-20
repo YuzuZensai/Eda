@@ -17,7 +17,7 @@ import {
   Trash2Icon as Trash2,
   CloseIcon as X,
 } from "../../components/ui/icons";
-import { type Ref, useEffect, useMemo, useState } from "react";
+import { type Ref, useCallback, useEffect, useMemo, useState } from "react";
 import { PanelHeader } from "../../components/layout/PanelHeader";
 import { usePanel } from "../../components/layout/hooks/usePanel";
 import { LoadingContent, Skeleton } from "../../components/ui/feedback/Skeleton";
@@ -39,9 +39,17 @@ import { copyText } from "../../utils/clipboard";
 import { ChangeFilters } from "./ChangeFilters";
 import { ChangeList } from "./ChangeList";
 import { DiscardDialog } from "./DiscardDialog";
-import { buildChangeRows, type ChangeListRow } from "./change-list-model";
+import {
+  buildChangeRows,
+  changeKey,
+  type ChangeFileRow,
+  type ChangeSelectionMode,
+} from "./change-list-model";
+import { useChangeSelection } from "./hooks/useChangeSelection";
 
 import { IgnoredFilesDialog } from "./IgnoredFilesDialog";
+
+const MAX_BATCH_PATHS = 256;
 
 export function ChangesPanel({
   pending = false,
@@ -54,7 +62,7 @@ export function ChangesPanel({
   const [workingFile, setWorkingFile] = useState<{ id: string; path: string } | null>(null);
   const [mailboxId, setMailboxId] = useState<string | null>(null);
   const [applyingPatch, setApplyingPatch] = useState(false);
-  const [copyError, setCopyError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [ignoredRepository, setIgnoredRepository] = useState<string | null>(null);
 
   const [discard, setDiscard] = useState<{ repositoryId: string; paths: string[] | null } | null>(
@@ -100,15 +108,17 @@ export function ChangesPanel({
   );
 
   const files = useMemo(() => savedFiles ?? defaultFileView(grouped), [savedFiles, grouped]);
-  const checked = new Set(files.selected);
 
-  const updateFiles = (change: Partial<FileView>) => {
-    if (repositoryId)
-      useSessionStore.getState().setView(repositoryId, {
-        files: { ...files, ...change },
-        grouped: (change.mode ?? files.mode) === "tree",
-      });
-  };
+  const updateFiles = useCallback(
+    (change: Partial<FileView>) => {
+      if (repositoryId)
+        useSessionStore.getState().setView(repositoryId, {
+          files: { ...files, ...change },
+          grouped: (change.mode ?? files.mode) === "tree",
+        });
+    },
+    [repositoryId, files],
+  );
 
   const allCategories = useMemo(() => categorizeChanges(status?.changes ?? []), [status?.changes]);
 
@@ -130,17 +140,67 @@ export function ChangesPanel({
     };
   }, [allCategories, files.query, files.status]);
 
-  const checkedStage = [...allCategories.unstaged, ...allCategories.untracked]
-    .filter(
-      (change) => checked.has(`unstaged:${change.path}`) || checked.has(`untracked:${change.path}`),
-    )
-    .map((change) => change.path);
+  const { mode, collapsed } = files;
+  const rows = useMemo(
+    () => buildChangeRows(categories, { mode, collapsed }),
+    [categories, mode, collapsed],
+  );
 
-  const checkedUnstage = allCategories.staged
-    .filter((change) => checked.has(`staged:${change.path}`))
-    .map((change) => change.path);
+  const choices = useMemo(() => rows.filter((row) => row.kind === "change"), [rows]);
+  const keys = useMemo(
+    () => choices.filter((row) => row.area !== "conflicted").map(changeKey),
+    [choices],
+  );
 
-  const rows = useMemo(() => buildChangeRows(categories, files), [categories, files]);
+  const updateSelection = (selected: string[]) => {
+    if (selected.length > MAX_FILE_VIEW_PATHS) {
+      setActionError(t("changesPanel.selectionLimit", { limit: MAX_FILE_VIEW_PATHS }));
+      return;
+    }
+
+    updateFiles({ selected });
+  };
+
+  const { checked, current, choose, clear } = useChangeSelection(
+    keys,
+    files.selected,
+    selection?.kind === "change" ? `${selection.area}:${selection.path}` : undefined,
+    updateSelection,
+  );
+
+  const currentIndex = choices.findIndex((row) => changeKey(row) === current);
+
+  useEffect(() => {
+    if (!pending && status && checked.size !== files.selected.length)
+      updateFiles({ selected: [...checked] });
+  }, [pending, status, checked, files.selected, updateFiles]);
+
+  const { checkedStage, checkedUnstage } = useMemo(() => {
+    const checkedStage: string[] = [];
+    const checkedUnstage: string[] = [];
+
+    for (const row of choices) {
+      if (!checked.has(changeKey(row))) continue;
+
+      if (row.area === "staged") checkedUnstage.push(row.change.path);
+      else checkedStage.push(row.change.path);
+    }
+
+    return { checkedStage, checkedUnstage };
+  }, [choices, checked]);
+
+  const selectFile = (row: ChangeFileRow, mode: ChangeSelectionMode, keyboard = false) => {
+    if (row.area === "conflicted") {
+      if (mode !== "single") return;
+
+      clear();
+    } else choose(changeKey(row), mode);
+
+    if (mode === "single") {
+      if (keyboard) void selectChange(row.change, row.area, false);
+      else void selectChange(row.change, row.area);
+    }
+  };
 
   return (
     <section
@@ -150,71 +210,100 @@ export function ChangesPanel({
       aria-label={t("changesPanel.workingFilesUpAndDownSelectFilesSpace")}
       className="app-surface-panel flex h-full min-h-0 flex-col"
       onKeyDown={(event) => {
-        if (pending) return;
-
         if (
-          event.ctrlKey ||
-          event.metaKey ||
+          pending ||
+          event.defaultPrevented ||
           event.altKey ||
-          (event.target instanceof HTMLElement && event.target.closest("input, textarea, select"))
+          !(event.target instanceof HTMLElement) ||
+          !event.currentTarget.contains(event.target) ||
+          (event.target !== event.currentTarget && !event.target.closest("[data-change-list]"))
         )
           return;
 
-        const choices = rows.filter(
-          (row): row is Extract<ChangeListRow, { kind: "change" }> => row.kind === "change",
-        );
-
-        const current = choices.findIndex(
-          (row) =>
-            selection?.kind === "change" &&
-            row.change.path === selection.path &&
-            row.area === selection.area,
-        );
-
-        const index =
-          event.key === "ArrowDown"
-            ? Math.min(choices.length - 1, current + 1)
-            : event.key === "ArrowUp"
-              ? Math.max(0, current - 1)
-              : event.key === "Home"
-                ? 0
-                : event.key === "End"
-                  ? choices.length - 1
-                  : -1;
-
-        const row = choices[index >= 0 ? index : current];
-
-        if (!row) return;
-
-        if (index >= 0) {
-          event.preventDefault();
-          event.currentTarget.focus();
-          void selectChange(row.change, row.area, false);
-        } else if (
-          event.target === event.currentTarget &&
-          row.area === "conflicted" &&
-          event.key === "Enter"
-        ) {
-          event.preventDefault();
-          void selectChange(row.change, row.area);
-        } else if (event.target === event.currentTarget && row.area !== "conflicted") {
-          if (event.key === " ") {
+        if (event.ctrlKey || event.metaKey) {
+          if (event.key.toLowerCase() === "a" && !event.shiftKey) {
             event.preventDefault();
-
-            const key = `${row.area}:${row.change.path}`;
-
-            updateFiles({
-              selected: checked.has(key)
-                ? files.selected.filter((item) => item !== key)
-                : [...files.selected, key].slice(-MAX_FILE_VIEW_PATHS),
-            });
+            updateSelection(keys);
           }
 
-          if (event.key.toLowerCase() === "s" && !writing) {
+          return;
+        }
+
+        if (event.key === "Escape" && checked.size) {
+          event.preventDefault();
+          clear();
+          return;
+        }
+
+        const currentRow = choices[currentIndex];
+
+        if (event.key.toLowerCase() === "s" && !writing) {
+          event.preventDefault();
+
+          if (!checked.size) {
+            if (
+              event.target !== event.currentTarget ||
+              !currentRow ||
+              currentRow.area === "conflicted"
+            )
+              return;
+
+            const action = currentRow.area === "staged" ? unstage : stage;
+            void action([currentRow.change.path]);
+            return;
+          }
+
+          const staged =
+            !checkedStage.length || (checkedUnstage.length > 0 && currentRow?.area === "staged");
+          const paths = staged ? checkedUnstage : checkedStage;
+
+          if (paths.length > MAX_BATCH_PATHS) setActionError(t("changesPanel.batchLimit"));
+          else void (staged ? unstage(paths) : stage(paths));
+
+          return;
+        }
+
+        if (event.target === event.currentTarget && currentRow) {
+          if (event.key === "Enter" && currentRow.area === "conflicted") {
             event.preventDefault();
-            void (row.area === "staged" ? unstage([row.change.path]) : stage([row.change.path]));
+            void selectChange(currentRow.change, currentRow.area);
+            return;
+          }
+
+          if (event.key === " " && currentRow.area !== "conflicted") {
+            event.preventDefault();
+            choose(changeKey(currentRow), event.shiftKey ? "range" : "toggle");
+            return;
           }
         }
+
+        // Conflicts occupy the first rows and have no checkboxes.
+        const first = event.shiftKey ? choices.length - keys.length : 0;
+        const last = choices.length - 1;
+
+        if (first > last) return;
+
+        let index: number;
+        switch (event.key) {
+          case "ArrowDown":
+            index = Math.max(first, Math.min(last, currentIndex + 1));
+            break;
+          case "ArrowUp":
+            index = Math.max(first, currentIndex - 1);
+            break;
+          case "Home":
+            index = first;
+            break;
+          case "End":
+            index = last;
+            break;
+          default:
+            return;
+        }
+
+        event.preventDefault();
+        event.currentTarget.focus();
+        selectFile(choices[index]!, event.shiftKey ? "range" : "single", true);
       }}
     >
       {repositoryId && workingFile?.id === repositoryId && (
@@ -314,10 +403,10 @@ export function ChangesPanel({
             try {
               const result = await window.eda.repository.applyPatch(repositoryId);
               if (!result.ok && useRepositoryStore.getState().repositoryId === repositoryId)
-                setCopyError(errorMessage(result.error));
+                setActionError(errorMessage(result.error));
             } catch (failure) {
               if (useRepositoryStore.getState().repositoryId === repositoryId)
-                setCopyError(errorMessage(failure));
+                setActionError(errorMessage(failure));
             } finally {
               setApplyingPatch(false);
             }
@@ -363,12 +452,13 @@ export function ChangesPanel({
         <ChangeList
           rows={rows}
           files={files}
-          selection={selection}
+          current={choices[currentIndex]}
+          checked={checked}
           writing={writing}
           truncated={truncated}
           totalChanges={status?.changes.length}
           onUpdateFiles={updateFiles}
-          onSelectChange={selectChange}
+          onSelectChange={selectFile}
           onStage={stage}
           onUnstage={unstage}
           onOpenMenu={(position, change, area) => {
@@ -398,17 +488,21 @@ export function ChangesPanel({
       )}
 
       <div className="flex h-8 shrink-0 items-center gap-1 overflow-x-auto whitespace-nowrap border-t border-border-subtle px-3 text-xs text-text-tertiary">
-        {files.selected.length > 0 ? (
+        {checked.size > 0 ? (
           <>
             {checkedStage.length > 0 && (
               <Button
                 size="sm"
                 variant="ghost"
                 className="shrink-0 px-1"
-                disabled={writing || !checkedStage.length || checkedStage.length > 256}
+                disabled={writing || !checkedStage.length || checkedStage.length > MAX_BATCH_PATHS}
                 onClick={() => void stage(checkedStage)}
                 aria-label={t("changesPanel.stageSelectedFiles", { length: checkedStage.length })}
-                title={t("changesPanel.stageSelectedFiles", { length: checkedStage.length })}
+                title={
+                  checkedStage.length > MAX_BATCH_PATHS
+                    ? t("changesPanel.batchLimit")
+                    : t("changesPanel.stageSelectedFiles", { length: checkedStage.length })
+                }
                 icon={<Plus size={14} />}
               >
                 {t("changesPanel.stage", { length: checkedStage.length })}
@@ -420,12 +514,18 @@ export function ChangesPanel({
                 size="sm"
                 variant="ghost"
                 className="shrink-0 px-1"
-                disabled={writing || !checkedUnstage.length || checkedUnstage.length > 256}
+                disabled={
+                  writing || !checkedUnstage.length || checkedUnstage.length > MAX_BATCH_PATHS
+                }
                 onClick={() => void unstage(checkedUnstage)}
                 aria-label={t("changesPanel.unstageSelectedFiles", {
                   length: checkedUnstage.length,
                 })}
-                title={t("changesPanel.unstageSelectedFiles", { length: checkedUnstage.length })}
+                title={
+                  checkedUnstage.length > MAX_BATCH_PATHS
+                    ? t("changesPanel.batchLimit")
+                    : t("changesPanel.unstageSelectedFiles", { length: checkedUnstage.length })
+                }
                 icon={<Minus size={14} />}
               >
                 {t("changesPanel.unstage", { length: checkedUnstage.length })}
@@ -434,7 +534,7 @@ export function ChangesPanel({
 
             <IconButton
               size="xs"
-              disabled={writing || !checkedStage.length}
+              disabled={writing || !checkedStage.length || checkedStage.length > MAX_BATCH_PATHS}
               onClick={() => {
                 if (repositoryId) setDiscard({ repositoryId, paths: [...new Set(checkedStage)] });
               }}
@@ -450,17 +550,17 @@ export function ChangesPanel({
         ) : null}
 
         <div className="ml-auto flex shrink-0 items-center gap-1">
-          {files.selected.length > 0 && (
+          {checked.size > 0 && (
             <IconButton
               size="xs"
-              onClick={() => updateFiles({ selected: [] })}
+              onClick={clear}
               aria-label={t("changesPanel.clearSelection")}
               title={t("changesPanel.clearSelection")}
               icon={<X size={14} />}
             />
           )}
 
-          {files.selected.length === 0 && (
+          {checked.size === 0 && (
             <IconButton
               size="xs"
               disabled={writing || (!categories.unstaged.length && !categories.untracked.length)}
@@ -539,7 +639,7 @@ export function ChangesPanel({
           </MenuItem>
           {menu.stagePaths.length > 0 && (
             <MenuItem
-              disabled={writing || menu.stagePaths.length > 256}
+              disabled={writing || menu.stagePaths.length > MAX_BATCH_PATHS}
               onClick={() => {
                 void stage(menu.stagePaths);
                 setMenu(null);
@@ -552,7 +652,7 @@ export function ChangesPanel({
 
           {menu.unstagePaths.length > 0 && (
             <MenuItem
-              disabled={writing || menu.unstagePaths.length > 256}
+              disabled={writing || menu.unstagePaths.length > MAX_BATCH_PATHS}
               onClick={() => {
                 void unstage(menu.unstagePaths);
                 setMenu(null);
@@ -569,7 +669,7 @@ export function ChangesPanel({
                 writing ||
                 !!status?.workflow ||
                 status?.branch.unborn ||
-                menu.stashPaths.length > 256
+                menu.stashPaths.length > MAX_BATCH_PATHS
               }
               onClick={() => {
                 void stash(menu.stashPaths);
@@ -594,7 +694,7 @@ export function ChangesPanel({
           {menu.stagePaths.length > 0 && (
             <MenuItem
               danger
-              disabled={writing}
+              disabled={writing || menu.stagePaths.length > MAX_BATCH_PATHS}
               onClick={() => {
                 setDiscard({ repositoryId: menu.repositoryId, paths: menu.stagePaths });
                 setMenu(null);
@@ -609,7 +709,7 @@ export function ChangesPanel({
             <MenuItem
               onClick={() => {
                 void copyText(menu.change.path).catch(() =>
-                  setCopyError(t("copyButton.clipboardCopyFailed")),
+                  setActionError(t("copyButton.clipboardCopyFailed")),
                 );
 
                 setMenu(null);
@@ -622,7 +722,7 @@ export function ChangesPanel({
         </ContextPopover>
       )}
 
-      <ErrorDialog onDismiss={() => setCopyError(null)}>{copyError}</ErrorDialog>
+      <ErrorDialog onDismiss={() => setActionError(null)}>{actionError}</ErrorDialog>
     </section>
   );
 }
