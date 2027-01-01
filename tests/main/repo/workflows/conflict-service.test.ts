@@ -256,6 +256,17 @@ it("resolves text, rename and modify/delete conflicts without losing external ed
     }),
   ).rejects.toThrow(/markers/);
 
+  await repo.writeFile("text.txt", "first\nsecond\r\nlast\n");
+  const mixed = await service.inspect(repository.id, "text.txt");
+  await service.resolve({
+    repositoryId: repository.id,
+    token: mixed.token,
+    choice: "text",
+    text: "first\nsecond\r\nresolved\n",
+    stage: false,
+  });
+  expect(await readFile(join(repo.path, "text.txt"), "utf8")).toBe("first\nsecond\r\nresolved\n");
+
   await repo.writeFile("text.txt", "external edit\r\n");
   await expect(
     service.resolve({

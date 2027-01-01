@@ -12,6 +12,30 @@ export interface ConflictBlock {
 
 export type ConflictText = (string | ConflictBlock)[];
 
+// Textareas return LF for every line break. Keep the original bytes outside the edit.
+export function applyConflictEdit(previous: string, value: string): string {
+  if (!previous.includes("\r\n")) return value;
+
+  let start = 0;
+  let nextStart = 0;
+  while (start < previous.length && nextStart < value.length) {
+    if (previous.startsWith("\r\n", start) && value[nextStart] === "\n") start++;
+    if (previous[start] !== value[nextStart]) break;
+    start++;
+    nextStart++;
+  }
+
+  let end = previous.length;
+  let nextEnd = value.length;
+  while (end > start && nextEnd > nextStart && previous[end - 1] === value[nextEnd - 1]) {
+    end--;
+    nextEnd--;
+    if (previous[end] === "\n" && previous[end - 1] === "\r") end--;
+  }
+
+  return previous.slice(0, start) + value.slice(nextStart, nextEnd) + previous.slice(end);
+}
+
 export function readConflictText(text: string, markerSize: number): ConflictText {
   const parts: ConflictText = [];
   const markers = new RegExp(

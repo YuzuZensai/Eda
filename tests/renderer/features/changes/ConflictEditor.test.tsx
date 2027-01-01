@@ -7,6 +7,7 @@ import { GIT_FILE_MODE } from "@shared/repository/git-file-mode";
 import type { ResolveConflictRequest } from "@shared/workflows/workflow";
 import { ConflictResultView } from "@renderer/features/changes/ConflictResultView";
 import { ConflictEditor } from "@renderer/features/changes/ConflictEditor";
+import { applyConflictEdit } from "@renderer/features/changes/conflict-text";
 import { useRepositoryStore } from "@renderer/stores/repository-store";
 
 it("navigates conflicts, keeps surrounding text and diff3 bases out of the chosen lines, and advances after staging", async () => {
@@ -128,7 +129,13 @@ it("navigates conflicts, keeps surrounding text and diff3 bases out of the chose
       root.render(<ConflictEditor repositoryId="repo" path="docs/one.txt" onBack={vi.fn()} />),
     );
     expect(outputText()).toBe("pre\nancestor\nbetween\nother two\nend\n");
+    expect(button("Save output").disabled).toBe(true);
+    expect(element.textContent).toContain("This preview hides unresolved conflicts");
+    await act(async () => button("Edit conflict markers").click());
+    const partial = outputText();
+    expect(partial).toContain("<<<<<<< HEAD");
     await act(async () => button("Save output").click());
+    expect(workingText.replaceAll("\r\n", "\n")).toBe(partial);
     expect(workingText).toBe(
       output.slice(0, output.lastIndexOf("<<<<<<< HEAD")) + "other two\r\nend\r\n",
     );
@@ -149,6 +156,13 @@ it("navigates conflicts, keeps surrounding text and diff3 bases out of the chose
     useRepositoryStore.setState(state, true);
     vi.unstubAllGlobals();
   }
+});
+
+it("keeps mixed line endings around manual edits to the LF-normalized textarea", () => {
+  const original = "before\r\nfirst\nsecond\r\nafter\n";
+  const edited = applyConflictEdit(original, "before\nreplacement\nafter\n");
+  expect(edited).toBe("before\r\nreplacement\r\nafter\n");
+  expect(applyConflictEdit(edited, "replacement\nafter\n")).toBe("replacement\r\nafter\n");
 });
 
 it("distinguishes an absent side from an empty file, a symlink target, and a submodule commit", () => {

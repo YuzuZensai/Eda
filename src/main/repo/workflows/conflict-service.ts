@@ -263,6 +263,7 @@ export class ConflictService {
     };
 
     const [base, current, incoming] = await Promise.all([version(1), version(2), version(3)]);
+    const output = file.kind === "file" ? text(file.bytes) : null;
     const preview: ConflictPreview = {
       token: randomUUID(),
       path,
@@ -274,9 +275,9 @@ export class ConflictService {
       base,
       current,
       incoming,
-      output: file.kind === "file" ? text(file.bytes) : null,
+      output,
       outputKind: file.kind,
-      newline: file.bytes.includes(Buffer.from("\r\n")) ? "crlf" : "lf",
+      newline: output?.includes("\r\n") && !/(?<!\r)\n/.test(output) ? "crlf" : "lf",
     };
 
     this.previews.set(preview.token, {

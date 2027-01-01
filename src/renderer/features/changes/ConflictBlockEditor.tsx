@@ -12,6 +12,7 @@ import { ConflictComparison } from "./ConflictComparison";
 import { revisionLabel } from "../../repository/reference-label";
 import { useRepositoryStore } from "../../stores/repository-store";
 import {
+  applyConflictEdit,
   blockOutput,
   conflictOutput,
   readConflictText,
@@ -26,6 +27,8 @@ export function ConflictBlockEditor({
   parts,
   onChange,
   markerSize,
+  manual,
+  onManualChange,
   busy,
   markers,
   sides,
@@ -35,6 +38,8 @@ export function ConflictBlockEditor({
   parts: ConflictText;
   onChange: (value: ConflictText) => void;
   markerSize: number;
+  manual: boolean;
+  onManualChange: (enabled: boolean) => void;
   busy: boolean;
   markers: boolean;
   sides: Record<ConflictSide, string>;
@@ -53,7 +58,6 @@ export function ConflictBlockEditor({
       blocks.findIndex((part) => !part.selection),
     ),
   );
-  const [manual, setManual] = useState(false);
   const [undo, setUndo] = useState<{ parts: ConflictText; position: number } | null>(null);
   const index = Math.min(position, Math.max(0, blocks.length - 1));
   const block = blocks[index];
@@ -262,7 +266,7 @@ export function ConflictBlockEditor({
                     variant="quiet"
                     disabled={busy}
                     aria-pressed={manual}
-                    onClick={() => setManual(!manual)}
+                    onClick={() => onManualChange(!manual)}
                   >
                     {t(manual ? "conflicts.showPreview" : "conflicts.editMarkers")}
                   </Button>
@@ -275,11 +279,13 @@ export function ConflictBlockEditor({
                 spellCheck={false}
                 disabled={busy}
                 readOnly={!showMarkers}
-                value={output}
+                value={output.replaceAll("\r\n", "\n")}
                 placeholder={undecided ? t("conflicts.chooseLines") : undefined}
                 onChange={(event) => {
                   setUndo(null);
-                  onChange(readConflictText(event.target.value, markerSize));
+                  onChange(
+                    readConflictText(applyConflictEdit(output, event.target.value), markerSize),
+                  );
                 }}
                 surface="base"
                 className="app-surface-code min-h-0 flex-1 resize-none! rounded-none! border-0 font-mono focus-visible:-outline-offset-2"
@@ -289,8 +295,10 @@ export function ConflictBlockEditor({
         }
       />
 
-      {markers && (showMarkers || !block) && (
-        <p className="px-3 py-1 text-xs text-git-modified">{t("conflicts.markersRemain")}</p>
+      {markers && (
+        <p className="px-3 py-1 text-xs text-git-modified">
+          {t(showMarkers ? "conflicts.markersRemain" : "conflicts.markersHidden")}
+        </p>
       )}
     </>
   );

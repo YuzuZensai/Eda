@@ -378,6 +378,7 @@ export function MergePreview() {
     };
   });
   const [parts, setParts] = useState(sample.parts);
+  const [manual, setManual] = useState(false);
   const [choice, setChoice] = useState<ResolveConflictRequest["choice"]>("text");
   const sides = conflictSides("merge");
   return (
@@ -391,6 +392,8 @@ export function MergePreview() {
         <ConflictBlockEditor
           persistSplit={false}
           parts={parts}
+          manual={manual}
+          onManualChange={setManual}
           onChange={setParts}
           busy={false}
           markerSize={7}

@@ -59,6 +59,7 @@ export function ConflictEditor({
   const identityId = useRepositoryStore((state) => state.identityId);
   const owner = JSON.stringify([identityId, repositoryId, path]);
   const [file, setFile] = useState<ConflictDraft | null>(() => drafts.get(owner) ?? null);
+  const [manualToken, setManualToken] = useState<string | null>(null);
   const preview = file?.preview;
   const parts = file?.parts ?? [];
   const output = conflictOutput(parts, true);
@@ -201,11 +202,13 @@ export function ConflictEditor({
   const submodule = preview && hasSubmoduleConflict(preview);
   const selectedSide = choice === "current" || choice === "incoming" ? preview?.[choice] : null;
   const indexOnly = submodule && (!selectedSide || selectedSide.mode === GIT_FILE_MODE.submodule);
+  const manual = manualToken === preview?.token;
+  const undecided = parts.some((part) => typeof part !== "string" && !part.selection);
+  const previewOnly = choice === "text" && undecided && !manual;
   const markers =
     choice === "text" &&
     !!preview &&
-    (parts.some((part) => typeof part !== "string" && !part.selection) ||
-      scanConflictMarkers(preview.markerSize)(output, true));
+    (undecided || scanConflictMarkers(preview.markerSize)(output, true));
   const sides = conflictSides(preview?.workflow?.kind);
 
   return (
@@ -242,7 +245,9 @@ export function ConflictEditor({
         <Button
           size="sm"
           className="ml-auto"
-          disabled={busy || !preview || !writable || indexOnly || choice === "worktree"}
+          disabled={
+            busy || !preview || !writable || indexOnly || choice === "worktree" || previewOnly
+          }
           onClick={() => void save(false)}
         >
           {t("conflicts.saveOutput")}
@@ -360,6 +365,8 @@ export function ConflictEditor({
               parts={parts}
               onChange={(parts) => update({ preview, parts, choice })}
               markerSize={preview.markerSize}
+              manual={manual}
+              onManualChange={(enabled) => setManualToken(enabled ? preview.token : null)}
               busy={busy}
               markers={markers}
               sides={sides}

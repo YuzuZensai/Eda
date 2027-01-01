@@ -398,6 +398,7 @@
   "conflicts.keepDiskContents": "Use the file currently on disk.",
   "conflicts.keepEditing": "Keep editing",
   "conflicts.linkTarget": "Symbolic link target",
+  "conflicts.markersHidden": "This preview hides unresolved conflicts. Choose Edit conflict markers to review and save unfinished work.",
   "conflicts.markersOnDisk": "The working file contains conflict markers. Choose a version or resolve the file before staging.",
   "conflicts.markersRemain": "Choose each remaining change or edit its conflict markers in the output.",
   "conflicts.modifiedOnBothSides": "Modified on both sides",
