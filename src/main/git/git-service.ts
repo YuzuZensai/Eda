@@ -566,7 +566,7 @@ export class GitService {
           if (!term && page.refs?.length === 1) searchFlags.push("--follow", "--no-patch");
           break;
         case "since":
-        case "until":
+        case "until": {
           if (
             !/^\d{4}-\d{2}-\d{2}$/.test(text) ||
             !Number.isFinite(Date.parse(text)) ||
@@ -577,12 +577,12 @@ export class GitService {
               operation: t("operations.filterHistory"),
               message: errorText("historySearch.invalidDate"),
             });
+          const boundary = new Date(text + (field === "since" ? "T00:00:00" : "T23:59:59"));
           searchFlags.push(
-            (field === "since" ? "--since-as-filter=" : "--until=") +
-              text +
-              (field === "since" ? "T00:00:00Z" : "T23:59:59Z"),
+            (field === "since" ? "--since-as-filter=" : "--until=") + boundary.toISOString(),
           );
           break;
+        }
         case "ref":
           assertValidRefName(text, t("operations.filterHistory"));
           revisions = [text];

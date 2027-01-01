@@ -188,6 +188,37 @@ describe("GitService against real Git", () => {
     expect(found.commits.map((c) => c.oid)).toEqual([first]);
   });
 
+  it("includes only the selected local calendar day across a daylight saving change", async () => {
+    vi.stubEnv("TZ", "America/New_York");
+    try {
+      repo = await createTempRepo();
+      for (const [subject, date] of [
+        ["before", "2026-03-08T04:59:59Z"],
+        ["first", "2026-03-08T05:00:00Z"],
+        ["last", "2026-03-09T03:59:59Z"],
+        ["after", "2026-03-09T04:00:00Z"],
+      ] as const) {
+        await repo.git.exec(["commit", "--allow-empty", "-m", subject], {
+          cwd: repo.path,
+          operation: "fixture commit",
+          env: { overrides: { GIT_COMMITTER_DATE: date } },
+        });
+      }
+
+      const { commits } = await repo.git.history(repo.path, {
+        search: {
+          filters: [
+            { field: "since", text: "2026-03-08" },
+            { field: "until", text: "2026-03-08" },
+          ],
+        },
+      });
+      expect(commits.map((commit) => commit.subject)).toEqual(["last", "first"]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it("combines message terms across subject and body before paginating filtered history", async () => {
     repo = await createTempRepo();
     await repo.writeFile("ui.txt", "first");
