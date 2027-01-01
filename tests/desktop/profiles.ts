@@ -424,6 +424,21 @@ try {
 
   const strip = page.locator('[data-tour="repository-tabs"]');
   const list = strip.getByRole("tablist");
+  const alphaLabel = list.getByRole("tab", { name: "alpha", exact: true }).getByText("alpha");
+  await page.setViewportSize({ width: 1440, height: 900 });
+  const clipped = await alphaLabel.evaluate((label) => {
+    const original = label.textContent;
+    try {
+      return ["alpha-workflow", "alpha-application-integration"].filter((name) => {
+        label.textContent = name;
+        return label.scrollWidth > label.clientWidth;
+      });
+    } finally {
+      label.textContent = original;
+    }
+  });
+  assert.deepEqual(clipped, [], "Repository names fit beside a short tab when space is available");
+
   await strip.evaluate((element) => (element.style.maxWidth = "170px"));
   await expect.poll(() => list.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
   await expect(list.getByRole("button", { name: "Close beta" })).toBeInViewport({ ratio: 1 });

@@ -45,7 +45,7 @@ export function RepositoryTabs() {
     .filter((repository): repository is NonNullable<typeof repository> => repository !== undefined);
 
   return (
-    <div data-tour="repository-tabs" className="flex min-w-0 items-center gap-1.5">
+    <div data-tour="repository-tabs" className="@container flex min-w-0 items-center gap-1.5">
       <div
         ref={tabList}
         role="tablist"
@@ -81,7 +81,7 @@ export function RepositoryTabs() {
                 dragged.current = null;
               }}
               className={cx(
-                "ui-repository-tab group relative flex min-w-[min(100%,6rem)] items-center rounded-md",
+                "ui-repository-tab group relative flex min-w-full @min-[9rem]:min-w-24 items-center rounded-md",
                 "ui-interactive",
                 !selected && "hover:bg-bg-raised",
               )}
@@ -137,7 +137,7 @@ export function RepositoryTabs() {
                   if (event.button === 1) closeTab(repository.id);
                 }}
                 className={cx(
-                  "max-w-44 flex-auto py-2 pl-3 pr-1",
+                  "flex-auto py-2 pl-3 pr-1",
                   selected && "hover:not-disabled:bg-transparent!",
                 )}
               >
