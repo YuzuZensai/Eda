@@ -62,10 +62,10 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
-function row(vigilantMode: boolean, oid = commit.oid, showSha = true) {
+function row(vigilantMode: boolean, oid = commit.oid, showSha = true, body = "") {
   return (
     <CommitRow
-      row={layoutCommitPage([{ ...commit, oid }]).rows[0]!}
+      row={layoutCommitPage([{ ...commit, oid, body }]).rows[0]!}
       columns={[{ id: "sha", visible: showSha, width: 72 }]}
       gutter={40}
       selected={false}
@@ -76,6 +76,30 @@ function row(vigilantMode: boolean, oid = commit.oid, showSha = true) {
     />
   );
 }
+
+it("shows the commit body in gray after the subject only when present", async () => {
+  const body = "Explain the change.\nInclude context.";
+  await act(async () => root.render(row(false, commit.oid, false, body)));
+
+  expect(container.textContent).toBe(`${commit.subject} ${body}`);
+  expect(container.querySelector(".text-text-secondary")?.textContent).toBe(body);
+
+  await act(async () => root.render(row(false, commit.oid, false)));
+  expect(container.textContent).toBe(commit.subject);
+});
+
+it("includes the full message before the author in the commit tooltip", async () => {
+  const body = "Explain the change.\n\nInclude context.";
+  const tooltip = () => container.querySelector("button")?.title;
+  await act(async () => root.render(row(false, commit.oid, true, body + "\n")));
+
+  expect(tooltip()).toContain(
+    `${commit.subject}\n\n${body}\n\n${commit.author.name}, ${commit.oid}`,
+  );
+
+  await act(async () => root.render(row(false)));
+  expect(tooltip()).toContain(`${commit.subject}\n${commit.author.name}, ${commit.oid}`);
+});
 
 it("keeps the checkout marker on HEAD while browsing and keeps synchronized branch labels together after detaching", async () => {
   const other = { ...commit, oid: "b".repeat(40), subject: "Other commit" };

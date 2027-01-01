@@ -65,6 +65,7 @@ export function CommitRow({
   onContextMenu: (event: ReactMouseEvent) => void;
 }) {
   const center = rowHeight / 2;
+  const body = row.commit.body.trimEnd();
   const isMerge = row.commit.parents.length > 1;
   const emphasis = row.topologyUnavailable ? undefined : graphEmphasis;
   const emphasized = !emphasis || emphasis.commits.has(row.commit.oid);
@@ -88,7 +89,7 @@ export function CommitRow({
       }
       aria-pressed={selected}
       title={t("history.commitRow.parents", {
-        subject: row.commit.subject,
+        subject: body ? `${row.commit.subject}\n\n${body}\n` : row.commit.subject,
         name: row.commit.author.name,
         oid: row.commit.oid,
         value4: row.commit.parents.join(", ") || t("history.commitRow.rootOrShallowBoundary"),
@@ -200,7 +201,15 @@ export function CommitRow({
               {row.commit.stashLabels.join(", ")}
             </span>
           ) : (
-            row.commit.subject
+            <>
+              {row.commit.subject}
+              {body && (
+                <>
+                  {" "}
+                  <span className="text-text-secondary">{body}</span>
+                </>
+              )}
+            </>
           )}
         </span>
         {columns

@@ -2088,7 +2088,7 @@
   "settings.componentPreviews.focusTheBlockToScrollWithTheKeyboard": "Focus the block to scroll with the keyboard. Whitespace is preserved for copying.",
   "settings.componentPreviews.greeting": " greeting",
   "settings.componentPreviews.improveGreetingOutput": "Improve greeting output",
-  "settings.componentPreviews.improveGreetingOutputKeepTheInterfaceConsistentAndReadable": "Improve greeting output\n\nKeep the interface consistent and readable.",
+  "settings.componentPreviews.improveGreetingOutputKeepTheInterfaceConsistentAndReadable": "Keep the interface consistent and readable.",
   "settings.componentPreviews.information": "Information",
   "settings.componentPreviews.interactionsOnlyUpdateThisPreview": "Interactions only update this preview.",
   "settings.componentPreviews.largeFileExample": "A bounded preview of a large file.",
