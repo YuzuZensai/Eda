@@ -1,8 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { basename, join } from "node:path";
 import { access, mkdir, readFile } from "node:fs/promises";
-import { Readable } from "node:stream";
-import { pipeline } from "node:stream/promises";
 import { zstdDecompressSync } from "node:zlib";
 import { x } from "tar";
 
@@ -45,15 +43,13 @@ export async function prepareOpenSsh(
     // Both Git for Windows builds ship the x64 MSYS runtime and omit ssh-keygen.
     const archive = await download(target[0]!);
     const bytes = zstdDecompressSync(await readFile(archive), { maxOutputLength: limit });
-    await pipeline(
-      Readable.from([bytes]),
-      x({
-        cwd: staging,
-        strict: true,
-        filter: (path) =>
-          path === "usr/bin/ssh-keygen.exe" || path === "usr/share/licenses/openssh/LICENCE",
-      }),
-    );
+    await x({
+      input: bytes,
+      cwd: staging,
+      strict: true,
+      filter: (path) =>
+        path === "usr/bin/ssh-keygen.exe" || path === "usr/share/licenses/openssh/LICENCE",
+    });
     return;
   }
   const directory = join(staging, "openssh");
@@ -65,14 +61,12 @@ export async function prepareOpenSsh(
     const unpack = async (bytes: Buffer, metadata: boolean) => {
       // Conda metapackages can contain an empty tar stream.
       if (bytes.length >= 1024 && bytes.every((byte) => byte === 0)) return;
-      await pipeline(
-        Readable.from([bytes]),
-        x({
-          cwd: metadata ? notices : directory,
-          strict: true,
-          filter: (path) => (metadata ? noticeFile : clientFile).test(path),
-        }),
-      );
+      await x({
+        input: bytes,
+        cwd: metadata ? notices : directory,
+        strict: true,
+        filter: (path) => (metadata ? noticeFile : clientFile).test(path),
+      });
     };
     if (item.url.endsWith(".tar.bz2")) {
       const bytes = execFileSync("bzip2", ["-dc", file], { maxBuffer: limit });

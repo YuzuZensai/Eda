@@ -103,7 +103,7 @@ async function packageApp() {
   const prefix = vpkDll ? [resolve(vpkDll)] : ["tool", "run", "vpk", "--"];
   const reportedVersion = execFileSync("dotnet", [...prefix, "--help"], { encoding: "utf8" });
 
-  if (!reportedVersion.includes(`Velopack CLI ${sdkVersion},`))
+  if (reportedVersion.match(/Velopack CLI ([^,\s]+)/)?.[1] !== sdkVersion)
     throw new Error(`Restore the pinned vpk ${sdkVersion} tool with dotnet tool restore.`);
 
   await rm(output, { recursive: true, force: true });
