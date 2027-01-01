@@ -422,6 +422,20 @@ try {
 
   const beta = await openRepository("beta");
 
+  const strip = page.locator('[data-tour="repository-tabs"]');
+  const list = strip.getByRole("tablist");
+  await strip.evaluate((element) => (element.style.maxWidth = "170px"));
+  await expect.poll(() => list.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  await expect(list.getByRole("button", { name: "Close beta" })).toBeInViewport({ ratio: 1 });
+  await expect(strip.getByRole("button", { name: "Open a repository" })).toBeInViewport({
+    ratio: 1,
+  });
+  assert.equal(
+    await list.evaluate((element: HTMLElement) => element.offsetHeight - element.clientHeight),
+    0,
+  );
+  await strip.evaluate((element) => element.style.removeProperty("max-width"));
+
   await page.getByLabel("Amend the previous commit").check();
   await draftIs("initial");
   await page.getByRole("textbox", { name: "Commit title" }).fill("Work beta draft");
