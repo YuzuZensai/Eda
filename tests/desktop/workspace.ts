@@ -1072,8 +1072,9 @@ try {
     await linkedDialog
       .getByRole("listitem")
       .filter({ has: page.getByText(linked, { exact: true }) })
-      .getByRole("button", { name: "External terminal" })
+      .getByRole("button", { name: `More actions for ${linked}` })
       .click();
+    await page.getByRole("menuitem", { name: "External terminal" }).click();
     await expect.poll(() => readFile(terminalReady, "utf8").catch(() => "")).toBe(linked);
   }
   await linkedDialog
