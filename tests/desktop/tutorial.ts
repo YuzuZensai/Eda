@@ -140,7 +140,7 @@ try {
   await next();
   await heading("Look inside a commit");
   assert.equal(await frame.getByRole("dialog").count(), 0);
-  await frame.getByText("Add a friendly greeting", { exact: true }).click();
+  await frame.getByRole("button", { name: /^Add a friendly greeting\./ }).click();
   await heading("Pick a changed file");
   await frame.getByText("README.md", { exact: true }).click();
   await heading("Read the change");
