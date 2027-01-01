@@ -637,6 +637,7 @@ export function ChangesPanel({
           >
             {t("workingFile.title")}
           </MenuItem>
+
           {menu.stagePaths.length > 0 && (
             <MenuItem
               disabled={writing || menu.stagePaths.length > MAX_BATCH_PATHS}
@@ -683,14 +684,6 @@ export function ChangesPanel({
             </MenuItem>
           )}
 
-          <MenuItem
-            onClick={() => {
-              setWorkingFile({ id: menu.repositoryId, path: menu.change.path });
-              setMenu(null);
-            }}
-          >
-            {t("workingFile.title")}
-          </MenuItem>
           {menu.stagePaths.length > 0 && (
             <MenuItem
               danger

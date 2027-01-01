@@ -73,6 +73,11 @@ it("copies and stages the right-clicked file, confirms discard, and dismisses me
     });
     await act(async () => root.render(<ChangesPanel />));
     await open();
+    expect(
+      [...document.querySelectorAll('[role="menuitem"]')].filter(
+        (item) => item.textContent === "Working file",
+      ),
+    ).toHaveLength(1);
     expect(action("File path")).toBeUndefined();
     await act(async () => action("Copy").click());
     await act(async () => action("File path").click());
