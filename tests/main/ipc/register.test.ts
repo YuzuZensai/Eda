@@ -449,6 +449,31 @@ it.each([null, 42, "", "x".repeat(256)])(
   },
 );
 
+it("rejects ambiguous or unbounded history filters before running Git", async () => {
+  const { git } = setup();
+  const message = { field: "message", text: "fix" };
+  const author = { field: "author", text: "Eda" };
+  for (const search of [
+    { filters: [] },
+    { filters: Array(9).fill(message) },
+    { filters: [author, author] },
+    {
+      filters: [
+        { field: "sha", text: "abcd" },
+        { field: "ref", text: "main" },
+      ],
+    },
+    { filters: [{ ...message, text: "one\ntwo" }] },
+    { filters: [message], ignoreCase: "false" },
+  ]) {
+    expect(await invoke(IPC_CHANNELS.repositoryHistory, { repositoryId, search })).toMatchObject({
+      ok: false,
+      error: { kind: "invalid-input" },
+    });
+  }
+  expect(git.history).not.toHaveBeenCalled();
+});
+
 it("uses the global history visibility unless a view explicitly overrides it", async () => {
   const mocks = setup();
   mocks.preferences.resolve.mockReturnValue({ value: true });

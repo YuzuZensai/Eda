@@ -176,16 +176,122 @@ describe("GitService against real Git", () => {
     });
     const history = await repo.git.history(repo.path, {
       refs: [oid],
-      search: { field: "path", text: request.path },
+      search: { filters: [{ field: "path", text: request.path }] },
     });
     expect(history.commits.map((c) => c.oid)).toEqual([oid, first]);
     const blame = await readBlame(repo.git, repo.path, { ...request, start: 1 });
     expect(blame.map((line) => line.oid)).toEqual([first, oid, first]);
     expect(blame[1]?.previous).toEqual({ oid: first, path: "old [x].txt" });
     const found = await repo.git.history(repo.path, {
-      search: { field: "message", text: "ORIGINAL" },
+      search: { filters: [{ field: "message", text: "ORIGINAL" }] },
     });
     expect(found.commits.map((c) => c.oid)).toEqual([first]);
+  });
+
+  it("combines message terms across subject and body before paginating filtered history", async () => {
+    repo = await createTempRepo();
+    await repo.writeFile("ui.txt", "first");
+    await repo.commit("Fix [ui]\n\nHandle focus");
+    await repo.writeFile("ui.txt", "second");
+    await repo.commit("Prefix [ui]");
+    await repo.writeFile("other.txt", "third");
+    await repo.commit("Fix [ui] focus");
+
+    const filters = [
+      { field: "message", text: "fix [ui]" },
+      { field: "message", text: "focus" },
+      { field: "author", text: "EDA" },
+      { field: "path", text: "ui.txt" },
+    ] as const;
+    const search = { filters: [...filters] };
+    const found = await repo.git.history(repo.path, { search });
+    expect(found.commits.map((item) => item.subject)).toEqual(["Fix [ui]"]);
+
+    const any = { ...search, matchAll: false };
+    const first = await repo.git.history(repo.path, { search: any, limit: 1 });
+    expect(first.commits.map((item) => item.subject)).toEqual(["Prefix [ui]"]);
+    expect(first.nextOffset).toBe(1);
+    const next = await repo.git.history(repo.path, { search: any, limit: 1, offset: 1 });
+    expect(next.commits.map((item) => item.subject)).toEqual(["Fix [ui]"]);
+
+    const words = await repo.git.history(repo.path, { search: { ...any, wholeWords: true } });
+    expect(words.commits.map((item) => item.subject)).toEqual(["Fix [ui]"]);
+    const sensitive = await repo.git.history(repo.path, {
+      search: { ...search, ignoreCase: false },
+    });
+    expect(sensitive.commits).toEqual([]);
+  });
+
+  it("searches literal added and removed lines without matching context or skipping pages", async () => {
+    repo = await createTempRepo();
+    await repo.writeFile("one.txt", "A[b].* first\nother\n");
+    await repo.commit("Added");
+    await repo.writeFile("one.txt", "A[b].* first\ncontext\n");
+    await repo.commit("Unrelated");
+    await repo.writeFile("one.txt", "A[b].* second\ncontext\n");
+    await repo.commit("Edited");
+    await repo.writeFile("one.txt", "Abc\ncontext\n");
+    await repo.commit("Removed");
+    await repo.writeFile("two.txt", "preA[b].*\n");
+    await repo.commit("Partial");
+    const search = { filters: [{ field: "changes" as const, text: "a[b].*" }] };
+    const found = await repo.git.history(repo.path, { search });
+    expect(found.commits.map((c) => c.subject)).toEqual(["Partial", "Removed", "Edited", "Added"]);
+    const second = await repo.git.history(repo.path, { search, limit: 2, offset: 2 });
+    expect(second.commits.map((c) => c.subject)).toEqual(["Edited", "Added"]);
+    expect(second.nextOffset).toBeNull();
+    const sensitive = await repo.git.history(repo.path, {
+      search: { ...search, ignoreCase: false },
+    });
+    expect(sensitive.commits).toEqual([]);
+    const words = await repo.git.history(repo.path, { search: { ...search, wholeWords: true } });
+    expect(words.commits.map((c) => c.subject)).toEqual(["Removed", "Edited", "Added"]);
+    const scoped = await repo.git.history(repo.path, {
+      search: {
+        filters: [
+          ...search.filters,
+          { field: "path", text: "one.txt" },
+          { field: "message", text: "edit" },
+        ],
+      },
+    });
+    expect(scoped.commits.map((c) => c.subject)).toEqual(["Edited"]);
+  });
+
+  it("searches everywhere in history order and returns a commit once across matching fields", async () => {
+    repo = await createTempRepo();
+    await repo.writeFile("first.txt", "Needle\n");
+    await repo.commit("Content");
+    await repo.writeFile("needle.txt", "other\n");
+    await repo.commit("Filename");
+    await repo.run(["commit", "--allow-empty", "-m", "Message", "-m", "Needle"]);
+    await repo.run(["tag", "needle-tag"]);
+    await repo.run([
+      "commit",
+      "--allow-empty",
+      "--author=Needle <other@example.test>",
+      "-m",
+      "Author",
+    ]);
+    await repo.run(["commit", "--allow-empty", "-m", "Label"]);
+    await repo.run(["branch", "needle-branch"]);
+    await repo.run(["commit", "--allow-empty", "-m", "No match"]);
+    const search = { filters: [{ field: "everywhere" as const, text: "needle" }] };
+    const found = await repo.git.history(repo.path, { search });
+    expect(found.commits.map((c) => c.subject)).toEqual([
+      "Label",
+      "Author",
+      "Message",
+      "Filename",
+      "Content",
+    ]);
+    const next = await repo.git.history(repo.path, { search, offset: 2, limit: 2 });
+    expect(next.commits.map((c) => c.subject)).toEqual(["Message", "Filename"]);
+    expect(next.nextOffset).toBe(4);
+    const scoped = await repo.git.history(repo.path, {
+      search: { filters: [...search.filters, { field: "path", text: "first.txt" }] },
+    });
+    expect(scoped.commits.map((c) => c.subject)).toEqual(["Content"]);
   });
 
   it("exports an applicable Git patch for untracked binary content, staged renames and committed mode changes", async () => {

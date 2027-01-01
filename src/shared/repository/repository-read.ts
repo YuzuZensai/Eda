@@ -87,7 +87,9 @@ export interface HistoryPage {
 }
 
 export const HISTORY_SEARCH_FIELDS = [
+  "everywhere",
   "message",
+  "changes",
   "author",
   "path",
   "since",
@@ -100,8 +102,36 @@ export function isHistorySearchField(field: unknown): field is HistorySearchFiel
   return HISTORY_SEARCH_FIELDS.some((item) => item === field);
 }
 
+export const MAX_HISTORY_FILTERS = 8;
+
+export interface HistoryFilter {
+  field: HistorySearchField;
+  text: string;
+}
+
+export function isContentFilter(
+  filter: HistoryFilter,
+): filter is HistoryFilter & { field: "changes" | "everywhere" } {
+  return filter.field === "changes" || filter.field === "everywhere";
+}
+
+export interface HistorySearchOptions {
+  filters: HistoryFilter[];
+  ignoreCase?: boolean;
+  wholeWords?: boolean;
+  matchAll?: boolean;
+}
+
+export function canAddHistoryField(field: HistorySearchField, filters: readonly HistoryFilter[]) {
+  if (field === "message") return true;
+  if (field === "changes" || field === "everywhere") return !filters.some(isContentFilter);
+  if (field === "ref" || field === "sha")
+    return !filters.some((item) => item.field === "ref" || item.field === "sha");
+  return !filters.some((item) => item.field === field);
+}
+
 export interface HistoryPageRequest {
-  search?: { field: HistorySearchField; text: string };
+  search?: HistorySearchOptions;
   showStashes?: boolean;
   showInternalRefs?: boolean;
   repositoryId: string;

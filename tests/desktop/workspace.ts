@@ -505,8 +505,32 @@ try {
   await browser.getByRole("button", { name: "Back to history" }).click();
   await graph.getByRole("button", { name: "Search commit history" }).click();
   const search = page.getByRole("dialog", { name: "Search commit history" });
-  await search.getByRole("textbox", { name: "Commit message" }).fill("History fixture 3");
-  await search.getByRole("button", { name: "Search", exact: true }).click();
+  const terms = search.getByRole("textbox", { name: "Commit message" });
+  const runSearch = search.getByRole("button", { name: "Search", exact: true });
+  const field = search.getByRole("combobox", { name: "Filter 1 field" });
+  await field.click();
+  await page.getByRole("option", { name: "File changes (diff)" }).click();
+  await search.getByRole("textbox", { name: "File changes (diff)" }).fill("initial");
+  await runSearch.click();
+  await expect(search.getByText("Create repository", { exact: true })).toBeVisible();
+  await field.click();
+  await page.getByRole("option", { name: "Everywhere" }).click();
+  await expect(search.getByRole("textbox", { name: "Everywhere" })).toHaveValue("initial");
+  await runSearch.click();
+  await expect(search.getByText("Create repository", { exact: true })).toBeVisible();
+  await search.getByRole("button", { name: "Reset", exact: true }).click();
+  await terms.first().fill("HISTORY");
+  await search.getByRole("button", { name: "Add filter" }).click();
+  await terms.nth(1).fill("3");
+  await search.getByRole("combobox", { name: "Text matching" }).click();
+  await page.getByRole("option", { name: "Whole words" }).click();
+  await search.getByRole("checkbox", { name: "Ignore case" }).uncheck();
+  await runSearch.click();
+  await expect(search.getByText("No matching commits")).toBeVisible();
+  await search.getByRole("checkbox", { name: "Ignore case" }).check();
+  await runSearch.click();
+  await expect(search.getByText("History fixture 3", { exact: true })).toBeVisible();
+  await expect(search.getByText("History fixture 30", { exact: true })).toHaveCount(0);
   await search.getByText("History fixture 3", { exact: true }).click();
   await expect(
     graph

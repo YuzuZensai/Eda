@@ -10,6 +10,7 @@ import type { Identity } from "@shared/identity/identity";
 import { commitConfigKeys, type GitConfigEntry } from "@shared/identity/profile-session";
 import {
   HISTORY_PAGE_SIZE,
+  isContentFilter,
   MAX_HISTORY_PAGE_SIZE,
   type CommitInspection,
   type CommitSignatureFormat,
@@ -44,6 +45,7 @@ import type { GitEngine } from "./execution/git-engine";
 import type { GitDiagnostics } from "@shared/integrations/git-engine";
 import { resolveExecutable } from "./execution/executable";
 import { runGitProcess, type ProcessRunner } from "./execution/process-runner";
+import { findHistoryMatches, historyPattern } from "./operations/history-search";
 import { readStashHistory } from "./operations/stash-history";
 import { readCommitTemplate } from "./commit-template";
 import { parseConfigEntry } from "./parsers/config-entry";
@@ -543,20 +545,25 @@ export class GitService {
 
     const searchFlags: string[] = [];
     const paths: string[] = [];
-    if (page.search) {
-      const { field, text } = page.search;
+    const search = page.search;
+    const term = search?.filters.find(isContentFilter);
+    if (search?.filters.some(({ field }) => field === "message" || field === "author")) {
+      searchFlags.push(search.wholeWords ? "--extended-regexp" : "--fixed-strings");
+      if (search.ignoreCase !== false) searchFlags.push("--regexp-ignore-case");
+      if (search.matchAll !== false) searchFlags.push("--all-match");
+    }
+
+    for (const { field, text } of search?.filters ?? []) {
       switch (field) {
         case "message":
-        case "author":
-          searchFlags.push(
-            "--fixed-strings",
-            "--regexp-ignore-case",
-            (field === "message" ? "--grep=" : "--author=") + text,
-          );
+        case "author": {
+          const pattern = search?.wholeWords ? historyPattern(text, true) : text;
+          searchFlags.push((field === "message" ? "--grep=" : "--author=") + pattern);
           break;
+        }
         case "path":
           paths.push(...literalPathspecs([text], t("operations.filterHistory")));
-          if (page.refs?.length === 1) searchFlags.push("--follow", "--no-patch");
+          if (!term && page.refs?.length === 1) searchFlags.push("--follow", "--no-patch");
           break;
         case "since":
         case "until":
@@ -589,24 +596,41 @@ export class GitService {
     }
     const stashes = page.showStashes ? await readStashHistory(this, path) : null;
 
+    const decorationFlags = [
+      "--decorate=full",
+      ...["HEAD", ...(page.showInternalRefs ? ["refs/*"] : publicRefs)].map(
+        (pattern) => `--decorate-refs=${pattern}`,
+      ),
+      "--decorate-refs-exclude=refs/stash",
+    ];
+    const scope = [...revisions, ...(stashes?.tips ?? []), "--topo-order", ...searchFlags];
+    let selection = [...scope, `--max-count=${limit + 1}`, `--skip=${offset}`];
+
+    if (term) {
+      const ids = await findHistoryMatches(this, {
+        cwd: path,
+        revisions: [...scope, ...decorationFlags],
+        paths,
+        text: term.text,
+        everywhere: term.field === "everywhere",
+        ignoreCase: search?.ignoreCase !== false,
+        wholeWords: search?.wholeWords === true,
+        offset,
+        count: limit + 1,
+      });
+      if (!ids.length) return { commits: [], nextOffset: null };
+      selection = ["--no-walk=unsorted", ...ids];
+    }
+
     const { stdoutBytes } = await this.exec(
       [
         "log",
-        ...revisions,
-        ...(stashes?.tips ?? []),
-        "--topo-order",
+        ...selection,
         "--date=unix",
-        "--decorate=full",
-        ...["HEAD", ...(page.showInternalRefs ? ["refs/*"] : publicRefs)].map(
-          (pattern) => `--decorate-refs=${pattern}`,
-        ),
-        "--decorate-refs-exclude=refs/stash",
-        `--max-count=${limit + 1}`,
-        `--skip=${offset}`,
+        ...decorationFlags,
         ...LOG_ARGUMENTS,
-        ...searchFlags,
         "--",
-        ...paths,
+        ...(term ? [] : paths),
       ],
       {
         cwd: path,

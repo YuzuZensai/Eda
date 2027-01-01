@@ -8,7 +8,11 @@ import type {
 } from "@shared/repository/repository-write";
 import {
   type DiffDisplayOptions,
+  canAddHistoryField,
+  type HistoryFilter,
+  type HistorySearchOptions,
   isHistorySearchField,
+  MAX_HISTORY_FILTERS,
   MAX_HISTORY_PAGE_SIZE,
   submoduleUpdateModes,
 } from "@shared/repository/repository-read";
@@ -37,6 +41,33 @@ import {
   requireString,
   requireStringArray,
 } from "../validate";
+
+function historySearch(raw: unknown): HistorySearchOptions {
+  const title = t("historySearch.title");
+  const input = requireRecord(raw, title);
+  const items = input["filters"];
+  if (!Array.isArray(items) || !items.length || items.length > MAX_HISTORY_FILTERS)
+    throw invalidRequest(errorText("historySearch.invalidField"));
+
+  const filters: HistoryFilter[] = [];
+  for (const item of items) {
+    const filter = requireRecord(item, title);
+    const field = filter["field"];
+    if (!isHistorySearchField(field) || !canAddHistoryField(field, filters))
+      throw invalidRequest(errorText("historySearch.invalidField"));
+
+    const text = requireString(filter["text"], title, field === "path" ? 4096 : 512);
+    if (field !== "path" && (!text.trim() || /[\r\n]/.test(text)))
+      throw invalidRequest(errorText("historySearch.invalidField"));
+    filters.push({ field, text });
+  }
+
+  const search: HistorySearchOptions = { filters };
+  for (const key of ["ignoreCase", "wholeWords", "matchAll"] as const) {
+    if (input[key] !== undefined) search[key] = requireBoolean(input[key], title);
+  }
+  return search;
+}
 
 function diffDisplayOptions(input: Record<string, unknown>): DiffDisplayOptions {
   const context = input["context"];
@@ -375,14 +406,7 @@ export function registerRepositoryHandlers(services: Services): void {
     if (input["showInternalRefs"] !== undefined && typeof input["showInternalRefs"] !== "boolean")
       throw invalidRequest(errorText("main.repositoryHandlers.chooseWhetherToShowInternalRefs"));
 
-    let search;
-    if (input["search"] !== undefined) {
-      const filter = requireRecord(input["search"], t("historySearch.title"));
-      const field = filter["field"];
-      if (!isHistorySearchField(field))
-        throw invalidRequest(errorText("historySearch.invalidField"));
-      search = { field, text: requireString(filter["text"], t("historySearch.title")) };
-    }
+    const search = input["search"] === undefined ? undefined : historySearch(input["search"]);
 
     return ok(
       await git.history(repository.path, {
