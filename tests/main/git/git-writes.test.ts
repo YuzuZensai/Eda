@@ -68,6 +68,60 @@ describe("staging against real Git", () => {
     expect(await staged(repo)).toEqual([]);
   });
 
+  it("unstages both paths of a rename without changing the working file or other staged work", async () => {
+    const repo = await make();
+    await repo.writeFile("old [1].txt", "original\n");
+    await repo.commit("initial");
+    await repo.run(["mv", "old [1].txt", "new.txt"]);
+    await repo.writeFile("new.txt", "edited after rename\n");
+    await repo.writeFile("other.txt", "unrelated\n");
+    await repo.git.stage(repo.path, ["other.txt"]);
+
+    await repo.git.unstage(repo.path, ["new.txt"]);
+
+    expect(await staged(repo)).toEqual(["other.txt"]);
+    expect(await repo.run(["show", ":old [1].txt"])).toBe("original\n");
+    expect(await readFile(join(repo.path, "new.txt"), "utf8")).toBe("edited after rename\n");
+  });
+
+  it("leaves a copy's source edits staged when unstaging its destination", async () => {
+    const repo = await make();
+    await repo.run(["config", "status.renames", "copies"]);
+    await repo.writeFile("original", "first\n");
+    await repo.commit("initial");
+    await repo.writeFile("copy", "first\n");
+    await repo.writeFile("original", "first\nsecond\n");
+    await repo.git.stageAll(repo.path);
+    expect((await repo.git.status(repo.path)).changes).toContainEqual(
+      expect.objectContaining({ index: "C", path: "copy", originalPath: "original" }),
+    );
+
+    await repo.git.unstage(repo.path, ["copy"]);
+
+    expect(await staged(repo)).toEqual(["original"]);
+    expect(await repo.run(["show", ":original"])).toBe("first\nsecond\n");
+  });
+
+  it("keeps a staged file under a rename's old path unless both are selected", async () => {
+    const repo = await make();
+    await repo.writeFile("old", "original\n");
+    await repo.commit("initial");
+    await repo.run(["mv", "old", "new"]);
+    await repo.writeFile("old/other", "staged\n");
+    await repo.git.stage(repo.path, ["old/other"]);
+    await repo.writeFile("old/other", "working\n");
+
+    await expect(repo.git.unstage(repo.path, ["new"])).rejects.toMatchObject({
+      kind: "invalid-input",
+    });
+    expect(await repo.run(["show", ":old/other"])).toBe("staged\n");
+    expect(await repo.run(["show", ":new"])).toBe("original\n");
+
+    await repo.git.unstage(repo.path, ["new", "old/other"]);
+    expect(await staged(repo)).toEqual([]);
+    expect(await readFile(join(repo.path, "old/other"), "utf8")).toBe("working\n");
+  });
+
   it("stages and unstages everything", async () => {
     const repo = await make();
 

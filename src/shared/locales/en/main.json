@@ -194,6 +194,7 @@
   "main.git.gitService.noCommonAncestor": "These revisions have no common ancestor in the available history.",
   "main.git.gitService.noLongerExists": "{cwd} no longer exists.",
   "main.git.gitService.refreshReferencesAndSelectAnAvailableCommit": "Refresh references and select an available commit.",
+  "main.git.gitService.renamePathConflict": "Restoring the original name would also unstage {path}. Select both changes to unstage them together.",
   "main.git.gitService.request1To200CommitsFromANonNegativeOffset": "Request 1 to 200 commits from a non-negative offset.",
   "main.git.gitService.select256FilesOrFewer": "Select 256 files or fewer.",
   "main.git.gitService.selectFewerFilesAndTryAgain": "Select fewer files and try again.",

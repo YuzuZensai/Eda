@@ -469,7 +469,11 @@ export class GitService {
     }
   }
 
-  async status(path: string, paths?: readonly string[]): Promise<RepositoryStatus> {
+  async status(
+    path: string,
+    paths?: readonly string[],
+    untracked: "all" | "no" = "all",
+  ): Promise<RepositoryStatus> {
     const { stdoutBytes } = await this.exec(
       [
         "--no-optional-locks",
@@ -477,7 +481,7 @@ export class GitService {
         "--porcelain=v2",
         "--branch",
         "-z",
-        "--untracked-files=all",
+        "--untracked-files=" + untracked,
         "--ignore-submodules=dirty",
         "--",
         ...literalPathspecs(paths, t("operations.readStatus")),
@@ -1047,18 +1051,48 @@ export class GitService {
   }
 
   async unstage(path: string, paths: readonly string[]): Promise<void> {
-    const safe = literalPathspecs(paths, t("operations.unstageChanges"));
+    const operation = t("operations.unstageChanges");
+    const safe = literalPathspecs(paths, operation);
 
     if (safe.length === 0) return;
 
-    const command = (await this.hasCommits(path))
-      ? ["restore", "--staged"]
-      : ["rm", "--cached", "-r", "--force"];
+    // Filtering status by destination hides the source of a staged rename.
+    const { branch, changes } = await this.status(path, undefined, "no");
+    const selected = new Set(paths);
+    const sources: string[] = [];
+    for (const change of changes) {
+      if (change.index === "R" && change.originalPath && selected.has(change.path))
+        sources.push(change.originalPath);
+    }
+
+    // The index cannot hold both a file and its descendants. Even an exact restore
+    // of the old name would silently drop a staged file that occupies that space.
+    const blocked = changes.find(
+      ({ path, index }) =>
+        index !== "." &&
+        index !== "D" &&
+        !selected.has(path) &&
+        sources.some((source) => source.startsWith(path + "/") || path.startsWith(source + "/")),
+    );
+    if (blocked)
+      throw new GitError({
+        kind: "invalid-input",
+        operation,
+        message: errorText("main.git.gitService.renamePathConflict", { path: blocked.path }),
+      });
+
+    // Restoring the source removes its descendants before Git matches their pathspecs.
+    const targets = safe.filter(
+      (_, i) => !sources.some((source) => paths[i]!.startsWith(source + "/")),
+    );
+    targets.push(...literalPathspecs(sources, operation, "exact-file"));
+
+    const command = branch.unborn ? ["rm", "--cached", "-r", "--force"] : ["restore", "--staged"];
 
     await this.exec([...command, ...PATHS_FROM_STDIN], {
       cwd: path,
-      operation: t("operations.unstageChanges"),
-      stdin: safe.join("\0") + "\0",
+      operation,
+      stdin: targets.join("\0") + "\0",
     });
   }
 
