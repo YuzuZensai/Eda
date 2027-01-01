@@ -315,13 +315,13 @@ it("preserves a rebase draft through a failed refresh and requires acceptance of
 });
 
 it.each([0, 1])(
-  "hides manual review while rewording and retains the draft on retry (%s published commits)",
+  "retains the reword draft on retry and closes after saving (%s published commits)",
   async (publishedCommits) => {
     vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
     const preferences = usePreferencesStore.getState();
     const repository = useRepositoryStore.getState();
     const session = useSessionStore.getState();
-    const execute = vi.fn().mockResolvedValue(ok({ state: "completed" }));
+    const execute = vi.fn().mockResolvedValue(ok({ state: "completed", publishedCommits }));
     const onClose = vi.fn();
     vi.stubGlobal("eda", {
       rebase: {

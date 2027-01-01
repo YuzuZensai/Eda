@@ -152,6 +152,11 @@ function RebaseForm({ repositoryId, action, onto, onClose }: RebaseDialogProps) 
         return;
       }
 
+      if (reword && result.value.state === "completed" && !result.value.recoveryWarning) {
+        onClose();
+        return;
+      }
+
       if (result.value.state === "completed" && result.value.publishedCommits)
         setRewritten(result.value.publishedCommits);
       if (result.value.recoveryWarning) setRecoveryWarning(result.value.recoveryWarning);
