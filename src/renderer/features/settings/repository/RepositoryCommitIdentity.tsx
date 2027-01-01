@@ -20,25 +20,26 @@ export function RepositoryCommitIdentity() {
   const identity = setting.resolved.value ?? { name: profile.gitName, email: profile.gitEmail };
 
   return (
-    <section className="space-y-3 border-b border-border-subtle pb-5">
-      <h2 className="text-sm font-medium">
-        {t("settings.repositoryCommitIdentity.edaCommitIdentity")}
-      </h2>
-      <p className="text-xs text-text-secondary">
-        {t("settings.repositoryCommitIdentity.externalGitConfigurationChangesDoNotChangeThe", {
-          value1: setting.resolved.value
-            ? t(
-                "settings.repositoryCommitIdentity.thisSavedRepositoryIdentityOverridesTheProfileSAuthorNameAndEmail",
-              )
-            : t("settings.repositoryCommitIdentity.followingTheProfileSAuthorNameAndEmail", {
-                name: profile.name,
-              }),
-        })}
-      </p>
+    <section className="@container space-y-4">
+      <div className="space-y-1">
+        <h2 className="text-sm font-medium">
+          {t("settings.repositoryCommitIdentity.edaCommitIdentity")}
+        </h2>
+        <p className="text-xs leading-relaxed text-text-secondary">
+          {t("settings.repositoryCommitIdentity.externalGitConfigurationChangesDoNotChangeThe", {
+            value1: setting.resolved.value
+              ? t(
+                  "settings.repositoryCommitIdentity.thisSavedRepositoryIdentityOverridesTheProfileSAuthorNameAndEmail",
+                )
+              : t("settings.repositoryCommitIdentity.followingTheProfileSAuthorNameAndEmail", {
+                  name: profile.name,
+                }),
+          })}
+        </p>
+      </div>
       <ErrorDialog onDismiss={() => setError(null)}>{error}</ErrorDialog>
       <form
         key={JSON.stringify([profile.id, repositoryId, identity])}
-        className="space-y-3"
         onSubmit={(event) => {
           event.preventDefault();
           const form = event.currentTarget;
@@ -60,28 +61,33 @@ export function RepositoryCommitIdentity() {
           });
         }}
       >
-        <fieldset disabled={setting.unavailable || saving} className="space-y-3">
-          <Field label={t("settings.repositoryCommitIdentity.commitAuthorName")}>
-            {(props) => (
-              <Input {...props} name="name" defaultValue={identity.name} required maxLength={128} />
-            )}
-          </Field>
-          <Field label={t("settings.repositoryCommitIdentity.commitAuthorEmail")}>
-            {(props) => (
-              <Input
-                {...props}
-                name="email"
-                type="email"
-                defaultValue={identity.email}
-                required
-                maxLength={254}
-              />
-            )}
-          </Field>
-          <div className="flex flex-wrap gap-2">
-            <Button size="sm" type="submit">
-              {t("settings.repositoryCommitIdentity.saveRepositoryIdentity")}
-            </Button>
+        <fieldset disabled={setting.unavailable || saving} className="min-w-0 space-y-3">
+          <div className="grid gap-4 @xl:grid-cols-2">
+            <Field label={t("settings.repositoryCommitIdentity.commitAuthorName")}>
+              {(props) => (
+                <Input
+                  {...props}
+                  name="name"
+                  defaultValue={identity.name}
+                  required
+                  maxLength={128}
+                />
+              )}
+            </Field>
+            <Field label={t("settings.repositoryCommitIdentity.commitAuthorEmail")}>
+              {(props) => (
+                <Input
+                  {...props}
+                  name="email"
+                  type="email"
+                  defaultValue={identity.email}
+                  required
+                  maxLength={254}
+                />
+              )}
+            </Field>
+          </div>
+          <div className="flex flex-wrap justify-end gap-2">
             {setting.resolved.value && (
               <AsyncButton
                 size="sm"
@@ -102,6 +108,9 @@ export function RepositoryCommitIdentity() {
                 {t("settings.repositoryCommitIdentity.useProfileIdentity")}
               </AsyncButton>
             )}
+            <Button size="sm" variant="primary" type="submit">
+              {t("settings.repositoryCommitIdentity.saveRepositoryIdentity")}
+            </Button>
           </div>
         </fieldset>
       </form>

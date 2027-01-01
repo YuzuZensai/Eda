@@ -1,11 +1,19 @@
+import { SettingsSelect } from "../SettingsSelect";
 import { defaultDiffArgs, isDiffTool } from "@shared/integrations/merge-tool";
 import { HTTPS_HELPERS } from "@shared/integrations/remotes";
 import { errorMessage } from "@shared/errors";
 import { t } from "@shared/i18n";
 import type { DetectedEditor } from "@shared/application";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useState } from "react";
 import { useAppStore } from "../../../stores/app-store";
-import { ErrorDialog, Select, Checkbox, TextButton, Textarea } from "../../../components/ui/index";
+import {
+  Button,
+  Disclosure,
+  ErrorDialog,
+  Checkbox,
+  TextButton,
+  Textarea,
+} from "../../../components/ui/index";
 import { usePreferencesStore } from "../../../stores/preferences-store";
 import { MergeToolSettings } from "../git/MergeToolSettings";
 import { useScopedSetting } from "../hooks/useScopedSetting";
@@ -38,42 +46,43 @@ export function ApplicationPreferences({
   const toolbar = useScopedSetting("toolbarLabels", owner);
   const notices = useScopedSetting("updateNotices", owner);
   const helper = useScopedSetting("httpsHelper", owner);
+
   return (
-    <div className="flex flex-col gap-5">
-      {owner === "application" && <LanguageSettings />}
-      <Checkbox
-        checked={toolbar.resolved.value}
-        disabled={toolbar.unavailable}
-        onChange={(event) => void toolbar.set(event.target.checked)}
-      >
-        {t("settings.tools.toolbar")}
-      </Checkbox>
-      <Checkbox
-        checked={notices.resolved.value}
-        disabled={notices.unavailable}
-        onChange={(event) => void notices.set(event.target.checked)}
-      >
-        {t("settings.tools.notices")}
-      </Checkbox>
-      {owner === "application" && (
-        <details>
-          <summary>{t("settings.tools.advanced")}</summary>
-          <div className="space-y-3 py-2">
-            {(["git", "ssh", "gpg"] as const).map((kind) => (
-              <ApplicationPicker key={kind} owner={owner} kind={kind} />
-            ))}
-          </div>
-        </details>
-      )}
-      <ApplicationPicker owner={owner} kind="browser" />
-      <ApplicationPicker owner={owner} kind="editor" />
-      <ApplicationPicker owner={owner} kind="terminal" />
-      <ApplicationPicker owner={owner} kind="diff" />
-      <DiffArguments owner={owner} />
-      <label className="space-y-1 text-sm">
-        <span>{t("settings.app.httpsHelper")}</span>
-        <p className="text-xs text-text-secondary">{t("settings.app.httpsHelperHint")}</p>
-        <Select
+    <div className="min-w-0 space-y-6">
+      <section className="space-y-4">
+        {owner === "application" && <LanguageSettings />}
+        <div className="grid justify-items-start gap-2">
+          <Checkbox
+            checked={toolbar.resolved.value}
+            disabled={toolbar.unavailable}
+            onChange={(event) => void toolbar.set(event.target.checked)}
+          >
+            {t("settings.tools.toolbar")}
+          </Checkbox>
+          <Checkbox
+            checked={notices.resolved.value}
+            disabled={notices.unavailable}
+            onChange={(event) => void notices.set(event.target.checked)}
+          >
+            {t("settings.tools.notices")}
+          </Checkbox>
+        </div>
+      </section>
+
+      <section className="space-y-5 border-t border-border-subtle pt-6">
+        <h2 className="text-sm font-medium">{t("settings.app.externalTools")}</h2>
+        <ApplicationPicker owner={owner} kind="browser" />
+        <ApplicationPicker owner={owner} kind="editor" />
+        <ApplicationPicker owner={owner} kind="terminal" />
+        <ApplicationPicker owner={owner} kind="diff" />
+        <DiffArguments owner={owner} />
+        <MergeToolSettings owner={owner} />
+      </section>
+
+      <section className="space-y-4 border-t border-border-subtle pt-6">
+        <SettingsSelect
+          label={t("settings.app.httpsHelper")}
+          description={t("settings.app.httpsHelperHint")}
           value={helper.following ? "global" : helper.resolved.value}
           disabled={helper.unavailable}
           onValueChange={(value) => {
@@ -90,23 +99,36 @@ export function ApplicationPreferences({
               {name === "none" ? t("common.none") : name}
             </option>
           ))}
-        </Select>
-      </label>
-      <MergeToolSettings owner={owner} />
+        </SettingsSelect>
+
+        {owner === "application" && (
+          <Disclosure title={t("settings.tools.advanced")}>
+            <div className="mt-4 space-y-5">
+              {(["git", "ssh", "gpg"] as const).map((kind) => (
+                <ApplicationPicker key={kind} owner={owner} kind={kind} />
+              ))}
+            </div>
+          </Disclosure>
+        )}
+      </section>
+
       {owner === "application" && <GraphicsSettings />}
-      <fieldset disabled={transferring} className="space-y-1">
-        <legend>{t("settings.portable.title")}</legend>
+
+      <section className="space-y-2 border-t border-border-subtle pt-6">
+        <h2 className="text-sm font-medium">{t("settings.portable.title")}</h2>
         <p className="text-xs text-text-secondary">{t("settings.portable.hint")}</p>
         {owner === "profile" && <ProfileRepositoryHints />}
-        <div className="flex gap-2">
-          <TextButton onClick={() => void transfer("export")}>
+
+        <fieldset disabled={transferring} className="flex flex-wrap gap-2 pt-1">
+          <Button size="sm" onClick={() => void transfer("export")}>
             {t("settings.portable.export")}
-          </TextButton>
-          <TextButton onClick={() => void transfer("import")}>
+          </Button>
+          <Button size="sm" onClick={() => void transfer("import")}>
             {t("settings.portable.import")}
-          </TextButton>
-        </div>
-      </fieldset>
+          </Button>
+        </fieldset>
+      </section>
+
       {transferError && (
         <ErrorDialog onDismiss={() => setTransferError("")}>{transferError}</ErrorDialog>
       )}
@@ -128,8 +150,7 @@ function DiffArguments({ owner }: { owner: "application" | "profile" }) {
   if (!executable) return null;
   const selection = { executable, args: draft.split(/\r?\n/) };
   return (
-    <details>
-      <summary>{t("externalDiff.arguments")}</summary>
+    <Disclosure title={t("externalDiff.arguments")}>
       <label className="text-xs text-text-secondary">
         {t("externalDiff.argumentsHint", { before: defaultDiffArgs[0], after: defaultDiffArgs[1] })}
         <Textarea value={draft} onChange={(event) => setDraft(event.target.value)} />
@@ -143,7 +164,7 @@ function DiffArguments({ owner }: { owner: "application" | "profile" }) {
       {saved && !config.following && (
         <TextButton onClick={() => void config.reset()}>{t("common.reset")}</TextButton>
       )}
-    </details>
+    </Disclosure>
   );
 }
 
@@ -151,8 +172,7 @@ function ProfileRepositoryHints() {
   const hints = useScopedSetting("repositoryHints", "profile");
   if (!hints.resolved.value.length) return null;
   return (
-    <details>
-      <summary>{t("settings.portable.locations")}</summary>
+    <Disclosure title={t("settings.portable.locations")}>
       <p className="text-xs text-text-secondary">{t("settings.portable.reconnect")}</p>
       <ul className="selectable mono max-h-48 overflow-auto text-xs">
         {hints.resolved.value.map((path) => (
@@ -161,7 +181,7 @@ function ProfileRepositoryHints() {
           </li>
         ))}
       </ul>
-    </details>
+    </Disclosure>
   );
 }
 
@@ -174,7 +194,6 @@ function ApplicationPicker({
 }) {
   const isEditor = kind === "editor";
   const setting = useScopedSetting(`${kind}Executable`, owner);
-  const id = useId();
   const [error, setError] = useState<string | null>(null);
   const [editors, setEditors] = useState<DetectedEditor[]>([]);
   const [detecting, setDetecting] = useState(isEditor);
@@ -234,10 +253,10 @@ function ApplicationPicker({
     <fieldset
       disabled={saving || choosing || setting.unavailable}
       aria-busy={saving || choosing || setting.reading}
-      className="space-y-2"
+      className="min-w-0 space-y-1"
     >
-      <label htmlFor={id} className="text-sm font-medium">
-        {t(
+      <SettingsSelect
+        label={t(
           (
             {
               editor: "settings.app.editor",
@@ -250,9 +269,7 @@ function ApplicationPicker({
             } as const
           )[kind],
         )}
-      </label>
-      <p className="text-xs text-text-secondary">
-        {t(
+        description={t(
           (
             {
               editor: "settings.app.editorHint",
@@ -265,12 +282,8 @@ function ApplicationPicker({
             } as const
           )[kind],
         )}
-      </p>
-      <Select
-        id={id}
         value={setting.following ? "global" : selected || "none"}
         onValueChange={(value) => void choose(value)}
-        surface="base"
       >
         {owner === "profile" && <option value="global">{t("common.followGlobal")}</option>}
         <option value="none">
@@ -291,7 +304,7 @@ function ApplicationPicker({
           </option>
         )}
         <option value="manual">{t("settings.app.choose")}</option>
-      </Select>
+      </SettingsSelect>
       {isEditor &&
         (detecting ? (
           <p role="status" className="text-xs text-text-tertiary">

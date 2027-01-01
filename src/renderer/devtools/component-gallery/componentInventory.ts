@@ -390,7 +390,13 @@ export const COMPONENT_GROUPS: {
   {
     group: "Settings",
     directory: "features/settings/",
-    files: ["ScopedPreferences", "Settings", "SettingsContent", "SettingsSidebar"],
+    files: [
+      "ScopedPreferences",
+      "Settings",
+      "SettingsContent",
+      "SettingsSelect",
+      "SettingsSidebar",
+    ],
   },
   {
     group: "Settings/appearance",

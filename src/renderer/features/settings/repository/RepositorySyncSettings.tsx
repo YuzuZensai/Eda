@@ -18,7 +18,7 @@ export function RepositorySyncSettings({
   );
 
   return (
-    <div className="space-y-8">
+    <div className="space-y-6">
       <section
         id="settings-repository-fetch"
         ref={(element) => {
@@ -37,12 +37,9 @@ export function RepositorySyncSettings({
           if (element) anchors.current["repository-pull"] = element;
           else delete anchors.current["repository-pull"];
         }}
-        className="scroll-mt-8 space-y-4 border-t border-border-subtle pt-6"
-        aria-labelledby="repository-pull-heading"
+        className="scroll-mt-8 space-y-3 border-t border-border-subtle pt-6"
+        aria-label={t("settings.pull")}
       >
-        <h2 id="repository-pull-heading" className="text-sm font-medium">
-          {t("settings.pull")}
-        </h2>
         <RepositoryPullSettings repositoryId={repositoryId} />
       </section>
 
@@ -52,16 +49,18 @@ export function RepositorySyncSettings({
           if (element) anchors.current["repository-remotes"] = element;
           else delete anchors.current["repository-remotes"];
         }}
-        className="scroll-mt-8 space-y-4 border-t border-border-subtle pt-6"
+        className="scroll-mt-8 space-y-3 border-t border-border-subtle pt-6"
         aria-labelledby="repository-remotes-heading"
       >
-        <h2 id="repository-remotes-heading" className="text-sm font-medium">
-          {name && <span className="text-text-tertiary">{name} / </span>}
-          {t("settings.remotes")}
-        </h2>
-        <p className="text-xs text-text-tertiary">
-          {t("settings.manageRemoteNamesAndFetchAndPushUrLs")}
-        </p>
+        <div className="space-y-1">
+          <h2 id="repository-remotes-heading" className="text-sm font-medium">
+            {name && <span className="text-text-tertiary">{name} / </span>}
+            {t("settings.remotes")}
+          </h2>
+          <p className="text-xs text-text-tertiary">
+            {t("settings.manageRemoteNamesAndFetchAndPushUrLs")}
+          </p>
+        </div>
         <RepositoryRemotesSettings repositoryId={repositoryId} />
       </section>
     </div>

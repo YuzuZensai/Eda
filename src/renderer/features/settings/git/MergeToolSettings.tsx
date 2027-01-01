@@ -1,3 +1,4 @@
+import { SettingsSelect } from "../SettingsSelect";
 import { errorMessage } from "@shared/errors";
 import { t } from "@shared/i18n";
 import {
@@ -6,15 +7,8 @@ import {
   type DetectedMergeTool,
   type MergeTool,
 } from "@shared/integrations/merge-tool";
-import { useEffect, useId, useState } from "react";
-import {
-  Button,
-  Disclosure,
-  ErrorDialog,
-  Input,
-  Select,
-  Textarea,
-} from "../../../components/ui/index";
+import { useEffect, useState } from "react";
+import { Button, Disclosure, ErrorDialog, Input, Textarea } from "../../../components/ui/index";
 import { useScopedSetting } from "../hooks/useScopedSetting";
 
 export function MergeToolSettings({
@@ -23,7 +17,6 @@ export function MergeToolSettings({
   owner?: "application" | "profile";
 }) {
   const setting = useScopedSetting("mergeTool", owner);
-  const id = useId();
   const [config, setConfig] = useState(defaultMergeTool);
   const [draft, setDraft] = useState(defaultMergeTool);
   const [args, setArgs] = useState(defaultMergeTool().args.join("\n"));
@@ -164,19 +157,15 @@ export function MergeToolSettings({
   };
 
   return (
-    <section className="space-y-3 border-t border-border-subtle pt-5">
-      <label htmlFor={id} className="text-sm font-medium">
-        {t("settings.mergeToolSettings.mergeTool")}
-      </label>
-      <p className="text-xs text-text-secondary">
-        {t("settings.mergeToolSettings.chooseWhereToResolveConflictingChangesBuiltInKeepsYouInEda")}
-      </p>
-      <Select
-        id={id}
+    <section className="space-y-2">
+      <SettingsSelect
+        label={t("settings.mergeToolSettings.mergeTool")}
+        description={t(
+          "settings.mergeToolSettings.chooseWhereToResolveConflictingChangesBuiltInKeepsYouInEda",
+        )}
         disabled={busy || setting.unavailable}
         value={setting.following ? "global" : config.executable || "builtin"}
         onValueChange={(value) => void choose(value)}
-        surface="base"
       >
         {owner === "profile" && <option value="global">{t("common.followGlobal")}</option>}
         <option value="builtin">{t("settings.mergeToolSettings.builtIn")}</option>
@@ -193,7 +182,7 @@ export function MergeToolSettings({
           </option>
         )}
         <option value="manual">{t("settings.mergeToolSettings.chooseManually")}</option>
-      </Select>
+      </SettingsSelect>
       <Disclosure
         title={t("settings.mergeToolSettings.advancedOptions")}
         open={advanced}

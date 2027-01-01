@@ -222,7 +222,10 @@ function GitSettings({ scope }: { scope: "profile" | "repository" }) {
           {feedback}
         </p>
 
-        <section className="space-y-4" aria-labelledby={`${headingId}-current`}>
+        <section
+          className="@container space-y-4 border-t border-border-subtle pt-6"
+          aria-labelledby={`${headingId}-current`}
+        >
           <div className="flex flex-wrap items-center justify-between gap-3">
             <h2
               ref={currentHeading}
@@ -246,7 +249,7 @@ function GitSettings({ scope }: { scope: "profile" | "repository" }) {
 
           {data && (
             <>
-              <div className="grid min-w-0 gap-6 lg:grid-cols-2">
+              <div className="grid min-w-0 gap-4 @3xl:grid-cols-2">
                 <section className="min-w-0 space-y-3" aria-labelledby={`${headingId}-author`}>
                   <h3 id={`${headingId}-author`} className="text-sm font-medium">
                     {t("profileGitSettings.authorHeading")}
@@ -321,17 +324,20 @@ function GitSettings({ scope }: { scope: "profile" | "repository" }) {
         </section>
 
         <section
-          className="space-y-3 border-t border-border-subtle pt-5"
+          className="space-y-3 border-t border-border-subtle pt-6"
           aria-labelledby={`${headingId}-profile`}
         >
           <div className="flex flex-wrap items-center justify-between gap-3">
-            <div className="min-w-0 space-y-1">
+            <div className="min-w-0 flex-1 basis-80 space-y-1">
               <h2 id={`${headingId}-profile`} className="text-sm font-medium">
                 {t("profileGitSettings.useProfile", { name: profile.name })}
               </h2>
 
               <p className="break-words text-xs text-text-secondary">
                 {profile.gitName}, {profile.gitEmail}, {profileSigning}
+              </p>
+              <p className="text-xs text-text-tertiary">
+                {t("profileGitSettings.saveThisProfileSAuthorAndSigningSettings")}
               </p>
             </div>
 
@@ -345,15 +351,11 @@ function GitSettings({ scope }: { scope: "profile" | "repository" }) {
               {t("profileGitSettings.useThisProfile")}
             </AsyncButton>
           </div>
-
-          <p className="text-xs text-text-tertiary">
-            {t("profileGitSettings.saveThisProfileSAuthorAndSigningSettings")}
-          </p>
         </section>
 
         <Disclosure
           title={t("profileGitSettings.advancedGitConfiguration")}
-          className="border-t border-border-subtle pt-5"
+          className="border-t border-border-subtle pt-6"
         >
           <div className="mt-4 space-y-4">
             {repository && (

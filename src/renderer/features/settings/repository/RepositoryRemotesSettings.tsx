@@ -68,93 +68,100 @@ export function RepositoryRemotesSettings({ repositoryId }: { repositoryId: stri
         }
       />
       <section
-        className="space-y-4 border-t border-border-subtle pt-4"
+        className="@container space-y-3 border-t border-border-subtle pt-6"
         aria-labelledby="branch-tracking-heading"
       >
         <h3 id="branch-tracking-heading" className="text-sm font-medium">
           {t("settings.repositoryRemotesSettings.branchTracking")}
         </h3>
-        <label className="block space-y-1 text-xs">
-          {t("settings.repositoryRemotesSettings.localBranch")}
+        <div className="grid min-w-0 gap-4 @xl:grid-cols-2">
+          <label className="block min-w-0 space-y-1 text-xs">
+            {t("settings.repositoryRemotesSettings.localBranch")}
 
-          <Select
-            compact
-            className="w-full"
-            aria-label={t("settings.repositoryRemotesSettings.localBranch")}
-            value={branch}
-            disabled={disabled}
-            onValueChange={(value) => {
-              setBranch(value);
-              setUpstream("");
-            }}
-          >
-            <option value="" disabled>
-              {loading
-                ? t("remotes.loading")
-                : t("settings.repositoryRemotesSettings.chooseABranch")}
-            </option>
+            <Select
+              compact
+              className="w-full"
+              aria-label={t("settings.repositoryRemotesSettings.localBranch")}
+              value={branch}
+              disabled={disabled}
+              onValueChange={(value) => {
+                setBranch(value);
+                setUpstream("");
+              }}
+            >
+              <option value="" disabled>
+                {loading
+                  ? t("remotes.loading")
+                  : t("settings.repositoryRemotesSettings.chooseABranch")}
+              </option>
 
-            {state.branches
-              .filter((item) => !item.remote)
-              .map((item) => (
-                <option key={item.name}>{item.name}</option>
-              ))}
-          </Select>
-        </label>
+              {state.branches
+                .filter((item) => !item.remote)
+                .map((item) => (
+                  <option key={item.name}>{item.name}</option>
+                ))}
+            </Select>
+          </label>
 
-        {loading ? (
-          <Skeleton className="h-5 w-48" />
-        ) : (
-          !loadError && (
-            <p className="text-sm">
-              {selectedBranch?.upstream
-                ? `${selectedBranch.upstream} ${selectedBranch.upstreamState || t("settings.repositoryRemotesSettings.upToDate")}`
-                : t("settings.repositoryRemotesSettings.noUpstreamConfigured")}
+          <label className="block min-w-0 space-y-1 text-xs">
+            {t("settings.repositoryRemotesSettings.upstream")}
+
+            <Select
+              compact
+              className="w-full"
+              aria-label={t("settings.repositoryRemotesSettings.upstream")}
+              value={upstream}
+              disabled={disabled}
+              onValueChange={(value) => setUpstream(value)}
+            >
+              <option value="">
+                {loading
+                  ? t("remotes.loading")
+                  : t("settings.repositoryRemotesSettings.noUpstream")}
+              </option>
+
+              {state.branches
+                .filter((item) => item.remote)
+                .map((item) => (
+                  <option key={item.name} value={`refs/remotes/${item.name}`}>
+                    {item.name}
+                  </option>
+                ))}
+            </Select>
+          </label>
+        </div>
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="min-w-0 space-y-1">
+            {" "}
+            {loading ? (
+              <Skeleton className="h-4 w-48" />
+            ) : (
+              !loadError && (
+                <p className="break-all text-xs text-text-secondary">
+                  {selectedBranch?.upstream
+                    ? `${selectedBranch.upstream} ${selectedBranch.upstreamState || t("settings.repositoryRemotesSettings.upToDate")}`
+                    : t("settings.repositoryRemotesSettings.noUpstreamConfigured")}
+                </p>
+              )
+            )}
+            <p className="text-xs text-text-tertiary">
+              {t("settings.repositoryRemotesSettings.aheadBehindCountsUseLocallyFetchedRefsFetch")}
             </p>
-          )
-        )}
-
-        <label className="block space-y-1 text-xs">
-          {t("settings.repositoryRemotesSettings.upstream")}
-
-          <Select
-            compact
-            className="w-full"
-            aria-label={t("settings.repositoryRemotesSettings.upstream")}
-            value={upstream}
-            disabled={disabled}
-            onValueChange={(value) => setUpstream(value)}
+          </div>
+          <Button
+            size="sm"
+            disabled={disabled || !branch || (!upstream && !selectedBranch?.upstream)}
+            onClick={() =>
+              void run("main.remoteService.setUpstream", () =>
+                window.eda.remotes.track(repositoryId, branch, upstream || null),
+              )
+            }
           >
-            <option value="">
-              {loading ? t("remotes.loading") : t("settings.repositoryRemotesSettings.noUpstream")}
-            </option>
-
-            {state.branches
-              .filter((item) => item.remote)
-              .map((item) => (
-                <option key={item.name} value={`refs/remotes/${item.name}`}>
-                  {item.name}
-                </option>
-              ))}
-          </Select>
-        </label>
-
-        <Button
-          disabled={disabled || !branch || (!upstream && !selectedBranch?.upstream)}
-          onClick={() =>
-            void run("main.remoteService.setUpstream", () =>
-              window.eda.remotes.track(repositoryId, branch, upstream || null),
-            )
-          }
-        >
-          {upstream
-            ? t("settings.repositoryRemotesSettings.setUpstream")
-            : t("settings.repositoryRemotesSettings.unsetUpstream")}
-        </Button>
-
-        <p className="text-xs text-text-tertiary">
-          {t("settings.repositoryRemotesSettings.aheadBehindCountsUseLocallyFetchedRefsFetch")}
-        </p>
+            {upstream
+              ? t("settings.repositoryRemotesSettings.setUpstream")
+              : t("settings.repositoryRemotesSettings.unsetUpstream")}
+          </Button>
+        </div>
       </section>
 
       {message && (
