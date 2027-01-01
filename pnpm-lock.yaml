@@ -280,8 +280,8 @@ importers:
         specifier: ^19.3.1
         version: 19.3.1(react@19.3.1)
       react-i18next:
-        specifier: ^18.0.5
-        version: 18.0.5(@types/react@19.3.4)(@typescript/typescript6@6.0.2)(i18next@27.2.17(@typescript/typescript6@6.0.2))(react@19.3.1)
+        specifier: ^18.0.6
+        version: 18.0.6(@types/react@19.3.4)(@typescript/typescript6@6.0.2)(i18next@27.2.17(@typescript/typescript6@6.0.2))(react@19.3.1)
       ssh2:
         specifier: ^2.0.0
         version: 2.0.0
@@ -289,8 +289,8 @@ importers:
         specifier: ^4.3.5
         version: 4.3.5
       tar:
-        specifier: ^8.2.3
-        version: 8.2.3
+        specifier: ^8.2.4
+        version: 8.2.4
       typescript:
         specifier: npm:@typescript/typescript6@^6.0.2
         version: '@typescript/typescript6@6.0.2'
@@ -2526,8 +2526,8 @@ packages:
     peerDependencies:
       react: ^19.3.1
 
-  react-i18next@18.0.5:
-    resolution: {integrity: sha512-XS4NF9IjE5BbQuRrK5kmcr+p3INDvUhOJZTYnrDx6R36onK61f142x9e3b/OmnAaD8c99n61fKe7guovi8Tjmg==}
+  react-i18next@18.0.6:
+    resolution: {integrity: sha512-4iUsuMFBfgjwUsLmVg9cd/Oz4trkjrWSrPW1AWX0LZS2GJqtO/Dn8vU40QchUI9rpGL+ygBuNa5GSIijzoJdPQ==}
     engines: {node: '>=22'}
     peerDependencies:
       '@types/react': '*'
@@ -2728,12 +2728,12 @@ packages:
     resolution: {integrity: sha512-NHFiWnAbMJxNNpBwiO7jJVGDuqMxT9/oV8v57RR+fgBQShkJil5inGD8/xWy0hjLyHQyX1tu27QANhlz3KBqCg==}
     engines: {node: '>=6'}
 
-  tar@7.5.23:
-    resolution: {integrity: sha512-lkukzdoGngZHJZXxW4S/E4Fp9ghTDlyZXrQGRNoJ/LXvDKcXUTq2sg5yQe74po7Voea6n/IN09+wE/QvJMiifA==}
+  tar@7.5.24:
+    resolution: {integrity: sha512-to/OxuCk5DeVONcjjODT7aeoRq5NIPPlfPc0tNML+wLlnf6u5BcJz97Uukv3pT3jzorkFhUevylkAiBr+ZmV2w==}
     engines: {node: '>=18'}
 
-  tar@8.2.3:
-    resolution: {integrity: sha512-we+Kl9CewW7UKfWyucbG0RaTM19pAroyV7nb1+/nW39rv04rj3Re08IAdsSACxGDbQLWbwTDuToWT0nWVJHBeQ==}
+  tar@8.2.4:
+    resolution: {integrity: sha512-AuMVS/ogNu+hQOm99w0Xp5ploZmO7EbPxXEV7hwy3E5IWj5eRdoO8CaXRdHHhascsTVN7DcGrVTb/YWpOajjiw==}
     engines: {node: '>=22'}
 
   temp-file@3.4.0:
@@ -4058,7 +4058,7 @@ snapshots:
       proper-lockfile: 4.1.2
       resedit: 1.7.2
       semver: 7.7.4
-      tar: 7.5.23
+      tar: 7.5.24
       temp-file: 3.4.0
       tiny-async-pool: 1.3.0
       unzipper: 0.12.5
@@ -4973,7 +4973,7 @@ snapshots:
       nopt: 9.0.0
       proc-log: 6.1.0
       semver: 7.7.4
-      tar: 7.5.23
+      tar: 7.5.24
       tinyglobby: 0.2.17
       undici: 6.29.1
       which: 6.0.1
@@ -5123,7 +5123,7 @@ snapshots:
       react: 19.3.1
       scheduler: 0.28.0
 
-  react-i18next@18.0.5(@types/react@19.3.4)(@typescript/typescript6@6.0.2)(i18next@27.2.17(@typescript/typescript6@6.0.2))(react@19.3.1):
+  react-i18next@18.0.6(@types/react@19.3.4)(@typescript/typescript6@6.0.2)(i18next@27.2.17(@typescript/typescript6@6.0.2))(react@19.3.1):
     dependencies:
       html-parse-stringify: 4.0.1
       i18next: 27.2.17(@typescript/typescript6@6.0.2)
@@ -5323,7 +5323,7 @@ snapshots:
 
   tapable@2.3.4: {}
 
-  tar@7.5.23:
+  tar@7.5.24:
     dependencies:
       '@isaacs/fs-minipass': 4.0.1
       chownr: 3.0.0
@@ -5331,7 +5331,7 @@ snapshots:
       minizlib: 3.1.0
       yallist: 5.0.0
 
-  tar@8.2.3: {}
+  tar@8.2.4: {}
 
   temp-file@3.4.0:
     dependencies:
